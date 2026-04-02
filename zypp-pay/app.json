@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Expo NativeWind Template",
-    "slug": "expo-nativewind-template",
+    "name": "zypp-pay",
+    "slug": "zypp-pay",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "myapp",
+    "scheme": "zypp-pay",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
@@ -26,6 +26,7 @@
       }
     },
     "android": {
+      "package": "com.zypplabs.zypppay",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#5B21B6"

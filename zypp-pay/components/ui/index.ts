@@ -20,6 +20,7 @@ export * from "./switch";
 export * from "./text";
 export * from "./theme";
 export * from "./view";
+export * from "./pin-input";
 
 export { cn } from "./utils/cn";
 export { useColorScheme } from "./utils/use-color-scheme";

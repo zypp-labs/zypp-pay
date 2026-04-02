@@ -7,10 +7,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Eye,
+  EyeOff,
   Home,
   Menu,
   RefreshCw,
   Settings,
+  Upload,
   User,
   WifiOff,
   X,
@@ -25,10 +28,13 @@ export const ChevronDownIcon = iconWithClassName(ChevronDown);
 export const ChevronLeftIcon = iconWithClassName(ChevronLeft);
 export const ChevronRightIcon = iconWithClassName(ChevronRight);
 export const ChevronUpIcon = iconWithClassName(ChevronUp);
+export const EyeIcon = iconWithClassName(Eye);
+export const EyeOffIcon = iconWithClassName(EyeOff);
 export const HomeIcon = iconWithClassName(Home);
 export const MenuIcon = iconWithClassName(Menu);
 export const RefreshCwIcon = iconWithClassName(RefreshCw);
 export const SettingsIcon = iconWithClassName(Settings);
+export const UploadIcon = iconWithClassName(Upload);
 export const UserIcon = iconWithClassName(User);
 export const WifiOffIcon = iconWithClassName(WifiOff);
 export const XIcon = iconWithClassName(X);

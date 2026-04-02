@@ -1,6 +1,6 @@
 import 'react-native-reanimated';
 import '../global.css';
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -19,8 +19,18 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const [loaded] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
+    regular: require("../assets/fonts/Instrument_Sans/InstrumentSans-Regular.ttf"),
+    avatar: require("../assets/fonts/Modak-Regular.ttf"),
+    medium: require("../assets/fonts/Instrument_Sans/InstrumentSans-Medium.ttf"),
+    semibold: require("../assets/fonts/Instrument_Sans/InstrumentSans-SemiBold.ttf"),
+    bold: require("../assets/fonts/Instrument_Sans/InstrumentSans-Bold.ttf"),
+    italic: require("../assets/fonts/Instrument_Sans/InstrumentSans-Italic.ttf"),
+    regular_italic: require("../assets/fonts/Instrument_Sans/InstrumentSans-Italic.ttf"),
+    medium_italic: require("../assets/fonts/Instrument_Sans/InstrumentSans-MediumItalic.ttf"),
+    semibold_italic: require("../assets/fonts/Instrument_Sans/InstrumentSans-SemiBoldItalic.ttf"),
+    bold_italic: require("../assets/fonts/Instrument_Sans/InstrumentSans-BoldItalic.ttf"),
   });
+
 
   useEffect(() => {
     if (loaded) {
@@ -35,20 +45,21 @@ export default function RootLayout() {
   }
 
   return (
-    <ErrorBoundary>
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <BottomSheetModalProvider>
-          <UIThemeProvider>
-            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-              <Stack>
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen name="+not-found" />
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <NavigationThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <UIThemeProvider>
+          <BottomSheetModalProvider>
+            <ErrorBoundary>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="(auth)" />
+                <Stack.Screen name="index" />
               </Stack>
               <StatusBar style="auto" />
-            </ThemeProvider>
-          </UIThemeProvider>
-        </BottomSheetModalProvider>
-      </GestureHandlerRootView>
-    </ErrorBoundary>
+            </ErrorBoundary>
+          </BottomSheetModalProvider>
+        </UIThemeProvider>
+      </NavigationThemeProvider>
+    </GestureHandlerRootView>
   );
 }

@@ -8,6 +8,7 @@ module.exports = {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
+        "light-green-btn": "var(--light-green-btn)",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         primary: {

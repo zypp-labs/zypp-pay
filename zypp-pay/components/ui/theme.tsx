@@ -10,7 +10,7 @@ interface ThemeProviderProps extends ViewProps {
 const ThemeProvider = React.forwardRef<
   React.ElementRef<typeof View>,
   ThemeProviderProps
->(({ theme = "system", className, ...props }, ref) => {
+>(({ theme = "system", className, style, ...props }, ref) => {
   const colorScheme = useColorScheme();
   const isDark = theme === "system" ? colorScheme === "dark" : theme === "dark";
 
@@ -22,6 +22,7 @@ const ThemeProvider = React.forwardRef<
         isDark && "dark",
         className
       )}
+      style={style}
       {...props}
     />
   );
