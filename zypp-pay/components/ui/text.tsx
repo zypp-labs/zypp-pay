@@ -38,7 +38,18 @@ const Text = React.forwardRef<React.ElementRef<typeof RNText>, TextProps>(
         className={cn(textVariants({ variant }), textClass, className)}
         ref={ref}
         {...props}
-        // style={{ fontFamily: "regular" }}
+        style={{
+          fontFamily: className?.includes("font-bold")
+            ? "bold"
+            : className?.includes("font-avatar")
+            ? "avatar"
+            : className?.includes("font-semibold")
+            ? "semibold"
+            : className?.includes("font-medium")
+            ? "medium"
+            : "regular",
+            
+        }}
       />
     );
   }
