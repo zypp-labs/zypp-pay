@@ -5,20 +5,24 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { ThemeProvider as UIThemeProvider } from '@/components/ui/theme';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { syncEngine } from '@/backend/sync-engine';
+import { initDB } from '@/db/local/schema';
 
 // Prevent the splash screen from auto-hiding
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
-  const [loaded] = useFonts({
+  const [dbLoaded, setDbLoaded] = useState(false);
+  const [fontsLoaded] = useFonts({
     regular: require("../assets/fonts/Instrument_Sans/InstrumentSans-Regular.ttf"),
     avatar: require("../assets/fonts/Modak-Regular.ttf"),
     medium: require("../assets/fonts/Instrument_Sans/InstrumentSans-Medium.ttf"),
@@ -33,33 +37,52 @@ export default function RootLayout() {
 
 
   useEffect(() => {
-    if (loaded) {
-      // Hide the splash screen after fonts are loaded
+    async function initialize() {
+      try {
+        // 1. Initialize Database
+        await initDB();
+        setDbLoaded(true);
+
+        // 2. Start Sync Engine
+        await syncEngine.start();
+      } catch (error) {
+        console.error("Initialization error:", error);
+      }
+    }
+
+    if (fontsLoaded) {
+      initialize();
+    }
+  }, [fontsLoaded]);
+
+  useEffect(() => {
+    if (fontsLoaded && dbLoaded) {
       SplashScreen.hideAsync();
     }
-  }, [loaded]);
+  }, [fontsLoaded, dbLoaded]);
 
-  if (!loaded) {
-    // Keep showing splash screen while loading
+  if (!fontsLoaded || !dbLoaded) {
     return null;
   }
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <NavigationThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <UIThemeProvider>
-          <BottomSheetModalProvider>
-            <ErrorBoundary>
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="(auth)" />
-                <Stack.Screen name="index" />
-              </Stack>
-              <StatusBar style="auto" />
-            </ErrorBoundary>
-          </BottomSheetModalProvider>
-        </UIThemeProvider>
-      </NavigationThemeProvider>
+      <SafeAreaProvider>
+        <NavigationThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <UIThemeProvider>
+            <BottomSheetModalProvider>
+              <ErrorBoundary>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="(auth)" />
+                  <Stack.Screen name="index" />
+                </Stack>
+                <StatusBar style="auto" />
+              </ErrorBoundary>
+            </BottomSheetModalProvider>
+          </UIThemeProvider>
+        </NavigationThemeProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

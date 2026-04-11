@@ -22,8 +22,10 @@
         "NSLocationWhenInUseUsageDescription": "This app needs access to your location to provide location-based features.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "This app needs access to your location to provide location-based features.",
         "NSContactsUsageDescription": "This app needs access to your contacts to help you connect with friends.",
-        "NSUserTrackingUsageDescription": "This app needs permission to track your activity across other apps and websites."
-      }
+        "NSUserTrackingUsageDescription": "This app needs permission to track your activity across other apps and websites.",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "bundleIdentifier": "com.zypplabs.zypppay"
     },
     "android": {
       "package": "com.zypplabs.zypppay",
@@ -41,7 +43,11 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "READ_CONTACTS",
-        "WRITE_CONTACTS"
+        "WRITE_CONTACTS",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.NFC"
       ]
     },
     "web": {
@@ -59,10 +65,29 @@
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
-      ]
+      ],
+      "react-native-ble-plx",
+      "react-native-nfc-manager",
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Zypp Pay to access your camera to scan QR codes.",
+          "microphonePermission": "Allow Zypp Pay to access your microphone."
+        }
+      ],
+      "expo-av"
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "c05ee2df-8e8c-47fa-bfbb-537003d4933d"
+      }
+    },
+    "owner": "use_zypp"
   }
 }

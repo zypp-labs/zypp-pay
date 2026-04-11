@@ -71,11 +71,11 @@ export default function PinInput({
             <View
               key={i}
               className={cn(
-                "w-16 h-16 rounded-xl border justify-center items-center",
+                "w-16 h-16 rounded-xl border-2 justify-center items-center",
                 colorScheme === "dark"
                   ? "bg-[#21212130] border-[#FFFFFF13]"
                   : "bg-[#D5D5D530] border-[#00000013]",
-                isFocused && (colorScheme === "dark" ? "border-white" : "border-black"),
+                isFocused && (colorScheme === "dark" ? "border-white/40" : "border-black/40"),
                 char && (colorScheme === "dark" ? "bg-white/10" : "bg-black/10")
               )}
               style={i < length - 1 ? { marginRight: 12 } : {}}
@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
     height: "100%",
   },
   digit: {
-    fontSize: 24,
+    fontSize: 36,
     fontWeight: "700",
   },
 });

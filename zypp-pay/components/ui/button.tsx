@@ -47,9 +47,9 @@ const buttonVariants = cva(
         link: "web:underline-offset-4 web:hover:underline web:focus:underline",
       },
       size: {
-        default: "native:h-12 native:px-5 native:py-3 h-10 px-4 py-2",
-        sm: "native:h-10 native:px-4 native:py-2 h-9 rounded-md px-3",
-        lg: "native:h-14 native:px-8 native:py-4 h-11 rounded-md px-8",
+        default: "native:h-12 native:px-5 h-10 px-4 py-2",
+        sm: "native:h-10 native:px-4 h-9 rounded-md px-3",
+        lg: "native:h-14 native:px-8 h-11 rounded-md px-8",
         icon: "native:h-12 native:w-12 h-10 w-10",
       },
     },

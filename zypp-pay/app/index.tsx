@@ -1,26 +1,39 @@
-import { View, Image, TouchableOpacity } from 'react-native'
-import React from 'react'
+import { View, Image, TouchableOpacity, ActivityIndicator } from 'react-native'
+import React, { useEffect } from 'react'
 import { SafeAreaView, Text, useColorScheme } from '@/components/ui'
 import { router } from 'expo-router'
+import { useUserStore } from '@/store/useUserStore'
 
 const Index = () => {
     const theme = useColorScheme()
-    return (
-        <SafeAreaView className='relative px-6 bg-[#F8F8F8] dark:bg-[#0A0A0A]'>
-            <View className='absolute'>
-                {theme === "light" ? <Image source={require('@/assets/images/bottom-gradient.png')} width={100} height={100} className='bottom-10' /> :
-                    <Image source={require('@/assets/images/bottom-gradient-dark.png')} width={100} height={100} className='bottom-10' />
-                }
-            </View>
+    const { user, localState, initialize, hasInitialized, isLoading } = useUserStore()
 
-            <TouchableOpacity className='absolute bottom-10 left-6 right-6 gap-1.5 flex gap- flex-row bg-[#CBFFBC] dark:bg-black rounded-[18px] h-14 items-center justify-center' onPress={() => router.push("/create-account")}>
-                <Text className='text-lg text-black dark:text-white font-medium tracking-tight'>Get Started</Text>
-                {theme === "light" ? <Image source={require('@/assets/icons/arrow-up-right-rounded.png')} width={4} height={4} className='h-8 w-8' /> :
-                    <Image source={require('@/assets/icons/arrow-up-right-rounded-dark.png')} width={4} height={4} className='h-8 w-8' />
-                }
-            </TouchableOpacity>
+    useEffect(() => {
+        initialize();
+    }, []);
+
+    useEffect(() => {
+        // Only route if we've finished initializing
+        if (hasInitialized) {
+            console.log(`[Index] Auth Check: user=${user ? user.username : 'null'}, isAuth=${localState?.isAuth}`);
+
+            if (localState?.isAuth && user) {
+                console.log('[Index] Authenticated and profile found, redirecting to send');
+                router.replace('/(tabs)/send');
+            } else {
+                console.log('[Index] Not authenticated or profile missing, redirecting to welcome');
+                router.replace('/(auth)/welcome');
+            }
+        } else {
+            console.log(`[Index] Waiting for state to load... hasInitialized=${hasInitialized}, isLoading=${isLoading}`);
+        }
+    }, [hasInitialized, user, localState]);
+
+    return (
+        <SafeAreaView className='flex-1 items-center justify-center bg-[#F8F8F8] dark:bg-[#0A0A0A]'>
+            <ActivityIndicator size="small" color="#CBFFBC" />
         </SafeAreaView>
-    )
+    );
 }
 
 export default Index
