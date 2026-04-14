@@ -126,8 +126,8 @@ export const createTransaction = async (
  * PRODUCTION-READY Signing & Locking
  * Triggers biometric/PIN auth, signs, and optimistically locks funds.
  */
-export const signAndLockTransaction = async (tx: Transaction): Promise<Transaction> => {
-    const secretKey = await getAuthorizedSecretKey('Authorize to sign your payment');
+export const signAndLockTransaction = async (tx: Transaction, pin?: string): Promise<Transaction> => {
+    const secretKey = await getAuthorizedSecretKey('Authorize to sign your payment', pin);
     const keypair = Keypair.fromSecretKey(secretKey);
 
     // Sign the SHA-256 intent hash
@@ -167,8 +167,8 @@ export const signAndLockTransaction = async (tx: Transaction): Promise<Transacti
 export const saveTransaction = async (tx: Transaction): Promise<void> => {
     const db = await getDB();
     await db.runAsync(
-        `INSERT OR REPLACE INTO transactions (id, sender, receiver, amount, fee, total, nonce, timestamp, signature, status, direction, tx_hash, metadata) 
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO transactions (id, sender, receiver, amount, fee, total, nonce, timestamp, signature, status, direction, tx_hash, relayer_job_id, metadata) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
             tx.id,
             tx.sender,
@@ -182,6 +182,7 @@ export const saveTransaction = async (tx: Transaction): Promise<void> => {
             tx.status,
             tx.direction || null,
             tx.txHash || null,
+            tx.relayerJobId || null,
             tx.metadata ? JSON.stringify(tx.metadata) : null
         ]
     );

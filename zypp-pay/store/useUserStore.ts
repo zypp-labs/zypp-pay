@@ -7,6 +7,7 @@ interface UserState {
   user: User | null;
   localState: UserLocalState | null;
   isLoading: boolean;
+  isActionLoading: boolean;
   hasInitialized: boolean;
   error: string | null;
 
@@ -23,7 +24,8 @@ interface UserState {
   logout: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  initializeUSDC: () => Promise<{ status: 'confirmed' | 'queued', signature?: string }>;
+  initializeUSDC: (pin?: string) => Promise<{ status: 'confirmed' | 'queued', signature?: string }>;
+  delegateUSDC: (pin?: string, amount?: number) => Promise<string>;
   clearUser: () => void;
 }
 
@@ -31,17 +33,32 @@ export const useUserStore = create<UserState>((set, get) => ({
   user: null,
   localState: null,
   isLoading: false,
+  isActionLoading: false,
   hasInitialized: false,
   error: null,
 
-  initializeUSDC: async () => {
-    set({ isLoading: true, error: null });
+  delegateUSDC: async (pin?: string, amount?: number) => {
+    set({ isActionLoading: true, error: null });
     try {
-      const result = await userBackend.initializeUSDCAccount();
-      set({ isLoading: false });
+      const signature = await userBackend.delegateUSDCAuthority(pin, amount);
+      await get().refreshUser();
+      set({ isActionLoading: false });
+      return signature;
+    } catch (err) {
+      set({ error: (err as Error).message, isActionLoading: false });
+      throw err;
+    }
+  },
+
+  initializeUSDC: async (pin?: string) => {
+    set({ isActionLoading: true, error: null });
+    try {
+      const result = await userBackend.initializeUSDCAccount(pin);
+      await get().refreshUser();
+      set({ isActionLoading: false });
       return result;
     } catch (err) {
-      set({ error: (err as Error).message, isLoading: false });
+      set({ error: (err as Error).message, isActionLoading: false });
       throw err;
     }
   },
@@ -174,14 +191,14 @@ export const useUserStore = create<UserState>((set, get) => ({
 
   deleteAccount: async () => {
     console.log('[UserStore] Deleting user account');
-    set({ isLoading: true });
+    set({ isActionLoading: true });
     try {
       await userBackend.deleteAccount();
       console.log('[UserStore] User account deleted successfully');
-      set({ user: null, localState: null, isLoading: false });
+      set({ user: null, localState: null, isActionLoading: false });
     } catch (err) {
       console.error('[UserStore] Error deleting user account:', err);
-      set({ error: (err as Error).message, isLoading: false });
+      set({ error: (err as Error).message, isActionLoading: false });
     }
   },
 

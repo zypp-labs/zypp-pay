@@ -22,6 +22,7 @@ export interface Transaction {
   direction?: 'sent' | 'received'; // UI helper
   txHash?: string; // Solana signature after relay
   metadata?: Record<string, any>;
+  relayerJobId?: string; // BullMQ job ID from relayer
 }
 
 /**

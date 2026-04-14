@@ -4,6 +4,7 @@ import * as Location from "expo-location";
 import * as MediaLibrary from "expo-media-library";
 import * as Contacts from "expo-contacts";
 import * as Notifications from "expo-notifications";
+import { getCameraPermissionsAsync, requestCameraPermissionsAsync } from "expo-camera";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./dialog";
 import { Button } from "./button";
 import { Text } from "./text";
@@ -74,39 +75,64 @@ interface PermissionRequesterProps {
   onPermissionDenied?: () => void;
 }
 
+type PermissionState = "undetermined" | "granted" | "denied";
+
+function normalizePermissionStatus(status?: string): PermissionState {
+  if (status === "granted" || status === "denied") {
+    return status;
+  }
+  return "undetermined";
+}
+
+async function getPermissionStatus(permission: PermissionType) {
+  switch (permission) {
+    case "camera":
+      return getCameraPermissionsAsync();
+    case "location":
+      return Location.getBackgroundPermissionsAsync();
+    case "locationForeground":
+      return Location.getForegroundPermissionsAsync();
+    case "mediaLibrary":
+      return MediaLibrary.getPermissionsAsync();
+    case "contacts":
+      return Contacts.getPermissionsAsync();
+    case "notifications":
+      return Notifications.getPermissionsAsync();
+  }
+}
+
+async function requestPermissionStatus(permission: PermissionType) {
+  switch (permission) {
+    case "camera":
+      return requestCameraPermissionsAsync();
+    case "location":
+      return Location.requestBackgroundPermissionsAsync();
+    case "locationForeground":
+      return Location.requestForegroundPermissionsAsync();
+    case "mediaLibrary":
+      return MediaLibrary.requestPermissionsAsync();
+    case "contacts":
+      return Contacts.requestPermissionsAsync();
+    case "notifications":
+      return Notifications.requestPermissionsAsync();
+  }
+}
+
 export function PermissionRequester({
   permission,
   children,
   onPermissionGranted,
   onPermissionDenied,
 }: PermissionRequesterProps) {
-  const [status, setStatus] = React.useState<"undetermined" | "granted" | "denied">("undetermined");
+  const [status, setStatus] = React.useState<PermissionState>("undetermined");
   const [showDialog, setShowDialog] = React.useState(false);
   const permissionInfo = permissionInfoMap[permission];
 
   const checkPermission = React.useCallback(async () => {
     try {
-      let permissionStatus;
-      
-      // For now, we'll skip camera permission check due to API changes
-      // You can implement expo-camera hooks separately
-      if (permission === "camera") {
-        // Skip checking for camera in this example
-        return;
-      } else if (permission === "location") {
-        permissionStatus = await Location.getBackgroundPermissionsAsync();
-      } else if (permission === "locationForeground") {
-        permissionStatus = await Location.getForegroundPermissionsAsync();
-      } else if (permission === "mediaLibrary") {
-        permissionStatus = await MediaLibrary.getPermissionsAsync();
-      } else if (permission === "contacts") {
-        permissionStatus = await Contacts.getPermissionsAsync();
-      } else if (permission === "notifications") {
-        permissionStatus = await Notifications.getPermissionsAsync();
-      }
-      
+      const permissionStatus = await getPermissionStatus(permission);
       if (permissionStatus) {
-        setStatus(permissionStatus.status as "undetermined" | "granted" | "denied");
+        setStatus(normalizePermissionStatus(permissionStatus.status));
       }
     } catch (error) {
       console.error("Error checking permission:", error);
@@ -126,29 +152,9 @@ export function PermissionRequester({
     }
 
     try {
-      let permissionResult;
-      
-      // For camera, you'll need to use the useCameraPermissions hook in your component
-      if (permission === "camera") {
-        // For camera, just simulate granted for demo
-        // In real app, use useCameraPermissions hook from expo-camera
-        setStatus("granted");
-        onPermissionGranted?.();
-        return;
-      } else if (permission === "location") {
-        permissionResult = await Location.requestBackgroundPermissionsAsync();
-      } else if (permission === "locationForeground") {
-        permissionResult = await Location.requestForegroundPermissionsAsync();
-      } else if (permission === "mediaLibrary") {
-        permissionResult = await MediaLibrary.requestPermissionsAsync();
-      } else if (permission === "contacts") {
-        permissionResult = await Contacts.requestPermissionsAsync();
-      } else if (permission === "notifications") {
-        permissionResult = await Notifications.requestPermissionsAsync();
-      }
-      
+      const permissionResult = await requestPermissionStatus(permission);
       if (permissionResult) {
-        const newStatus = permissionResult.status as "undetermined" | "granted" | "denied";
+        const newStatus = normalizePermissionStatus(permissionResult.status);
         setStatus(newStatus);
         
         if (newStatus === "granted") {
@@ -206,29 +212,13 @@ export function PermissionRequester({
 
 // Convenience hook for permissions
 export function usePermission(permission: PermissionType) {
-  const [status, setStatus] = React.useState<"undetermined" | "granted" | "denied">("undetermined");
+  const [status, setStatus] = React.useState<PermissionState>("undetermined");
 
   const checkPermission = React.useCallback(async () => {
     try {
-      let permissionStatus;
-      
-      if (permission === "camera") {
-        // For camera, you need to use useCameraPermissions hook
-        return;
-      } else if (permission === "location") {
-        permissionStatus = await Location.getBackgroundPermissionsAsync();
-      } else if (permission === "locationForeground") {
-        permissionStatus = await Location.getForegroundPermissionsAsync();
-      } else if (permission === "mediaLibrary") {
-        permissionStatus = await MediaLibrary.getPermissionsAsync();
-      } else if (permission === "contacts") {
-        permissionStatus = await Contacts.getPermissionsAsync();
-      } else if (permission === "notifications") {
-        permissionStatus = await Notifications.getPermissionsAsync();
-      }
-      
+      const permissionStatus = await getPermissionStatus(permission);
       if (permissionStatus) {
-        setStatus(permissionStatus.status as "undetermined" | "granted" | "denied");
+        setStatus(normalizePermissionStatus(permissionStatus.status));
       }
     } catch (error) {
       console.error("Error checking permission:", error);
@@ -241,26 +231,9 @@ export function usePermission(permission: PermissionType) {
 
   const request = async () => {
     try {
-      let permissionResult;
-      
-      if (permission === "camera") {
-        // For camera, return true for demo
-        setStatus("granted");
-        return true;
-      } else if (permission === "location") {
-        permissionResult = await Location.requestBackgroundPermissionsAsync();
-      } else if (permission === "locationForeground") {
-        permissionResult = await Location.requestForegroundPermissionsAsync();
-      } else if (permission === "mediaLibrary") {
-        permissionResult = await MediaLibrary.requestPermissionsAsync();
-      } else if (permission === "contacts") {
-        permissionResult = await Contacts.requestPermissionsAsync();
-      } else if (permission === "notifications") {
-        permissionResult = await Notifications.requestPermissionsAsync();
-      }
-      
+      const permissionResult = await requestPermissionStatus(permission);
       if (permissionResult) {
-        const newStatus = permissionResult.status as "undetermined" | "granted" | "denied";
+        const newStatus = normalizePermissionStatus(permissionResult.status);
         setStatus(newStatus);
         return newStatus === "granted";
       }
@@ -274,6 +247,3 @@ export function usePermission(permission: PermissionType) {
 
   return { status, request, check: checkPermission };
 }
-
-// For camera permissions, export a separate hook that uses expo-camera's hook
-export { useCameraPermissions } from "expo-camera";

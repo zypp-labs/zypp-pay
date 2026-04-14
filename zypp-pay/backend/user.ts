@@ -5,16 +5,19 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { supabase } from '../utils/supabase';
 import { getDB } from '../db/local/schema';
 import { User, SyncStatus, SyncEntityType, UserLocalState } from '../types';
+import nacl from 'tweetnacl';
+import { Buffer } from 'buffer';
 
 const USER_SECRET_KEY = 'zypp_user_secret_key';
 const USER_PIN_KEY = 'zypp_user_pin';
 const USER_LOCAL_STATE_KEY = 'zypp_user_local_state';
 
-import { getAccount, getAssociatedTokenAddress, createAssociatedTokenAccountInstruction } from '@solana/spl-token';
+import { getAccount, getAssociatedTokenAddress, createAssociatedTokenAccountInstruction, createApproveInstruction } from '@solana/spl-token';
 import { Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
 
 import NetInfo from '@react-native-community/netinfo';
 
+const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL || 'https://relayer.zypp.pay';
 const SOLANA_RPC_URL = process.env.EXPO_PUBLIC_SOLANA_CLUSTER === 'mainnet-beta'
     ? 'https://api.mainnet-beta.solana.com'
     : 'https://api.devnet.solana.com';
@@ -31,6 +34,37 @@ const DEFAULT_LOCAL_STATE: UserLocalState = {
 if (!USDC_MINT_ADDRESS) {
     console.log("No USDC_MINT_ADDRESS")
 }
+
+/**
+ * Executes the on-chain delegation of USDC authority to the relayer.
+ * This is a one-time setup step to enable gasless payments.
+ */
+export const delegateUSDCAuthority = async (pin?: string, amount: number = 1000): Promise<string> => {
+    console.log('[UserBackend] Starting USDC authority delegation');
+    const secretKey = await getAuthorizedSecretKey('Authorize to delegate payment authority', pin);
+    const userKeypair = Keypair.fromSecretKey(secretKey);
+
+    const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
+    const usdcMint = new PublicKey(USDC_MINT_ADDRESS);
+    const hotWallet = new PublicKey(process.env.EXPO_PUBLIC_HOT_WALLET!);
+    const userAta = await getAssociatedTokenAddress(usdcMint, userKeypair.publicKey);
+
+    // Delegate 'amount' USDC (adjusting for 6 decimals)
+    const delegateAmount = amount * 1_000_000;
+
+    const instruction = createApproveInstruction(
+        userAta,
+        hotWallet,
+        userKeypair.publicKey,
+        delegateAmount
+    );
+
+    const transaction = new Transaction().add(instruction);
+    const signature = await sendAndConfirmTransaction(connection, transaction, [userKeypair]);
+
+    console.log(`[UserBackend] USDC delegation complete! Signature: ${signature}`);
+    return signature;
+};
 
 /**
  * Perform the actual on-chain transaction to create the USDC ATA
@@ -55,8 +89,12 @@ export const executeOnChainUSDCInit = async (keypair: Keypair): Promise<string> 
  * Securely retrieves the user's secret key, enforcing biometrics or PIN authentication.
  * This ensures the key is only decrypted into memory when explicitly authorized.
  */
-export const getAuthorizedSecretKey = async (promptMessage: string = 'Authorize to access your wallet'): Promise<Uint8Array> => {
+export const getAuthorizedSecretKey = async (
+    promptMessage: string = 'Authorize to access your wallet',
+    pin?: string
+): Promise<Uint8Array> => {
     const localState = await getLocalState();
+    let authenticated = false;
 
     // 1. Try Biometrics if enabled
     if (localState.biometricsEnabled) {
@@ -67,35 +105,41 @@ export const getAuthorizedSecretKey = async (promptMessage: string = 'Authorize 
             const result = await LocalAuthentication.authenticateAsync({
                 promptMessage,
                 fallbackLabel: 'Use PIN',
-                disableDeviceFallback: false,
+                disableDeviceFallback: true,
             });
 
-            if (!result.success) {
-                throw new Error('Biometric authentication failed');
+            if (result.success) {
+                authenticated = true;
             }
         }
-    } else {
-        // 2. If biometrics not enabled or failed, we'd ideally prompt for the Zypp PIN here.
-        // For now, we assume the user has been authenticated via the app's login flow
-        // or we can add an explicit verifyPin call here if needed for high-value actions.
-        console.log('[UserBackend] Biometrics not enabled, proceeding with standard authorization');
+    }
+
+    // 2. If biometrics not enabled or failed, check PIN
+    if (!authenticated) {
+        if (pin) {
+            authenticated = await verifyUserPin(pin);
+            if (!authenticated) {
+                throw new Error('Invalid PIN');
+            }
+        } else {
+            // No biometrics and no PIN provided
+            throw new Error('Authentication required: Please provide your PIN or use biometrics');
+        }
     }
 
     const secretKeyString = await SecureStore.getItemAsync(USER_SECRET_KEY);
     if (!secretKeyString) throw new Error('No secret key found in secure storage');
 
+    // Mark as authenticated in local state upon successful authorization
+    await updateLocalState({ isAuth: true });
+
     return new Uint8Array(JSON.parse(secretKeyString));
 };
 
-export const initializeUSDCAccount = async (): Promise<{ status: 'confirmed' | 'queued', signature?: string }> => {
+export const initializeUSDCAccount = async (pin?: string): Promise<{ status: 'confirmed' | 'queued', signature?: string }> => {
     console.log('[UserBackend] Initializing USDC account');
     const user = await getUserProfile();
     if (!user) throw new Error('No user found');
-
-    // Check SOL balance (Minimum needed for rent is ~0.002 SOL)
-    if (user.confirmedBalance === 0) {
-        throw new Error("Insufficient SOL balance to initialize USDC account. Please deposit at least 0.002 SOL.");
-    }
 
     // Check network status
     const network = await NetInfo.fetch();
@@ -113,15 +157,58 @@ export const initializeUSDCAccount = async (): Promise<{ status: 'confirmed' | '
 
     try {
         // Enforce authorization before accessing the key
-        const secretKey = await getAuthorizedSecretKey('Authorize to initialize your USDC account');
+        const secretKey = await getAuthorizedSecretKey('Authorize to initialize your USDC account', pin);
         const keypair = Keypair.fromSecretKey(secretKey);
 
-        const signature = await executeOnChainUSDCInit(keypair);
-        console.log(`[UserBackend] USDC account created on-chain! Signature: ${signature}`);
-        await refreshUserProfile();
-        return { status: 'confirmed', signature };
+        // If user has SOL, they can pay for it themselves (Faster)
+        if (user.confirmedBalance > 0.003) {
+            console.log('[UserBackend] User has SOL, performing direct on-chain initialization');
+            const signature = await executeOnChainUSDCInit(keypair);
+            console.log(`[UserBackend] USDC account created on-chain! Signature: ${signature}`);
+            await refreshUserProfile();
+            return { status: 'confirmed', signature };
+        } else {
+            // GASLESS: User has no SOL, use the relayer
+            console.log('[UserBackend] User has no SOL, using gasless relayer for initialization');
+
+            // Create a simple intent for initialization
+            const intent = {
+                id: await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `init-${user.id}-${Date.now()}`),
+                type: 'USDC_INITIALIZATION',
+                sender: user.id,
+                timestamp: Date.now(),
+            };
+
+            // Sign the intent
+            const message = new Uint8Array(Buffer.from(intent.id, 'hex'));
+            const signatureBytes = nacl.sign.detached(message, keypair.secretKey);
+            const signature = Buffer.from(signatureBytes).toString('base64');
+
+            const intentBundle = {
+                intent: { ...intent, signature }
+            };
+
+            const response = await fetch(`${RELAYER_URL}/v1/intents`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ payload: Buffer.from(JSON.stringify(intentBundle)).toString('base64') }),
+            });
+
+            if (!response.ok) {
+                const errorData: any = await response.json();
+                throw new Error(errorData.message || 'Relayer failed to queue initialization');
+            }
+
+            const data: any = await response.json();
+            const jobId = data.jobId;
+            console.log(`[UserBackend] Gasless initialization queued with relayer. Job ID: ${jobId}`);
+
+            // We return 'confirmed' here because from the user's perspective, the intent is accepted
+            // The SyncEngine will poll for final on-chain confirmation
+            return { status: 'confirmed' };
+        }
     } catch (error) {
-        console.error('[UserBackend] Error initializing USDC account on-chain:', error);
+        console.error('[UserBackend] Error initializing USDC account:', error);
         throw error;
     }
 };
@@ -142,13 +229,20 @@ export const refreshUserProfile = async (): Promise<User | null> => {
         // 2. Fetch on-chain USDC balance and initialization state
         let usdcBalance = 0;
         let usdcInitialized = false;
+        let usdcDelegatedAmount = 0;
         try {
             const usdcMint = new PublicKey(USDC_MINT_ADDRESS);
             const associatedTokenAddress = await getAssociatedTokenAddress(usdcMint, publicKey);
             const tokenAccount = await getAccount(connection, associatedTokenAddress);
             usdcBalance = Number(tokenAccount.amount) / 1_000_000; // USDC has 6 decimals
             usdcInitialized = true;
-            console.log(`[UserBackend] USDC account found and initialized for ${user.username}`);
+
+            // Check delegation
+            if (tokenAccount.delegate && tokenAccount.delegate.toBase58() === process.env.EXPO_PUBLIC_HOT_WALLET) {
+                usdcDelegatedAmount = Number(tokenAccount.delegatedAmount) / 1_000_000;
+            }
+
+            console.log(`[UserBackend] USDC account found and initialized for ${user.username}. Delegated: ${usdcDelegatedAmount} USDC`);
         } catch (e: any) {
             // Check if error is specifically "Account not found"
             if (e.name === 'TokenAccountNotFoundError') {
@@ -168,8 +262,8 @@ export const refreshUserProfile = async (): Promise<User | null> => {
         const lastUpdated = Date.now();
 
         await db.runAsync(
-            `UPDATE users SET confirmed_balance = ?, usdc_balance = ?, usdc_initialized = ?, last_updated = ? WHERE id = ?`,
-            [balanceInSol, usdcBalance, usdcInitialized ? 1 : 0, lastUpdated, user.id]
+            `UPDATE users SET confirmed_balance = ?, usdc_balance = ?, usdc_initialized = ?, usdc_delegated_amount = ?, last_updated = ? WHERE id = ?`,
+            [balanceInSol, usdcBalance, usdcInitialized ? 1 : 0, usdcDelegatedAmount, lastUpdated, user.id]
         );
 
         const updatedUser = {
@@ -177,6 +271,7 @@ export const refreshUserProfile = async (): Promise<User | null> => {
             confirmedBalance: balanceInSol,
             usdcBalance: usdcBalance,
             usdcInitialized: usdcInitialized,
+            usdcDelegatedAmount: usdcDelegatedAmount,
             lastUpdated
         };
 
@@ -211,6 +306,7 @@ export const createAccount = async (username: string, pin: string): Promise<User
         confirmedBalance: 0,
         usdcBalance: 0,
         usdcInitialized: false,
+        usdcDelegatedAmount: 0,
         lockedFunds: 0,
         lockedUsdc: 0,
         pendingIncoming: 0,
@@ -223,9 +319,9 @@ export const createAccount = async (username: string, pin: string): Promise<User
     console.log(`[UserBackend] Initializing local database profile for ${username}`);
     const db = await getDB();
     await db.runAsync(
-        `INSERT INTO users (id, username, zypp_id, profile_picture, confirmed_balance, usdc_balance, usdc_initialized, locked_funds, locked_usdc, pending_incoming, pending_usdc, sync_status, last_nonce, last_updated) 
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [userData.id, userData.username, userData.zyppId, userData.profilePicture || null, userData.confirmedBalance, userData.usdcBalance, userData.usdcInitialized ? 1 : 0, userData.lockedFunds, userData.lockedUsdc, userData.pendingIncoming, userData.pendingUsdc, userData.syncStatus, userData.lastNonce, userData.lastUpdated]
+        `INSERT INTO users (id, username, zypp_id, profile_picture, confirmed_balance, usdc_balance, usdc_initialized, usdc_delegated_amount, locked_funds, locked_usdc, pending_incoming, pending_usdc, sync_status, last_nonce, last_updated) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [userData.id, userData.username, userData.zyppId, userData.profilePicture || null, userData.confirmedBalance, userData.usdcBalance, userData.usdcInitialized ? 1 : 0, userData.usdcDelegatedAmount, userData.lockedFunds, userData.lockedUsdc, userData.pendingIncoming, userData.pendingUsdc, userData.syncStatus, userData.lastNonce, userData.lastUpdated]
     );
 
     console.log(`[UserBackend] Adding ${username} to sync queue`);
@@ -272,6 +368,7 @@ export const getUserProfile = async (): Promise<User | null> => {
         confirmedBalance: user.confirmed_balance,
         usdcBalance: user.usdc_balance || 0,
         usdcInitialized: !!user.usdc_initialized,
+        usdcDelegatedAmount: user.usdc_delegated_amount || 0,
         lockedFunds: user.locked_funds || 0,
         lockedUsdc: user.locked_usdc || 0,
         pendingIncoming: user.pending_incoming || 0,
@@ -298,6 +395,8 @@ export const updateUserProfile = async (updates: Partial<User>): Promise<void> =
             last_updated = ?,
             confirmed_balance = ?,
             usdc_balance = ?,
+            usdc_initialized = ?,
+            usdc_delegated_amount = ?,
             locked_funds = ?,
             locked_usdc = ?,
             pending_incoming = ?,
@@ -311,6 +410,8 @@ export const updateUserProfile = async (updates: Partial<User>): Promise<void> =
             updatedUser.lastUpdated,
             updatedUser.confirmedBalance,
             updatedUser.usdcBalance,
+            updatedUser.usdcInitialized ? 1 : 0,
+            updatedUser.usdcDelegatedAmount,
             updatedUser.lockedFunds,
             updatedUser.lockedUsdc,
             updatedUser.pendingIncoming,

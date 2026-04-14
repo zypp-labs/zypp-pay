@@ -2,97 +2,54 @@
 
 ## 0. Project Overview
 
-Zypp Pay is a **Universal QR-based offline payment system** built on the Solana blockchain. It follows an **Offline-first** philosophy with a two-stage confirmation model: immediate local UX and eventual on-chain settlement.
-
-- **Frontend**: Expo / React Native (NativeWind, Tailwind CSS)
-- **Local DB**: `expo-sqlite`
-- **Online DB**: Supabase (Postgres + Buckets for storage)
-- **Relay Layer**: `zypp-relayer` (Fastify + BullMQ + Solana RPC)
+Zypp Pay is an **Offline-first, gasless USDC payment system** on Solana. It uses a **two-stage confirmation** model: local validation for immediate UX and a relayer-based settlement for on-chain finality.
 
 ---
 
-## 1. Core Architecture
+## 1. Core Architecture (The 4 Layers)
 
-- **Optimistic Offline Payments**: Sender signs a transaction offline, receiver validates it locally, and it's marked as `PENDING_RECEIVED`.
-- **Double QR Exchange**:
-  1. Receiver shows "Who to pay" QR.
-  2. Sender scans, signs, and shows "Proof of payment" QR.
-- **Unified Sync Engine**: Syncs both `TRANSACTION` and `USER_PROFILE` entities. Handles offline username changes with a `CONFLICT` resolution state.
-- **Security**: Private keys never leave the device (`SecureStore`). PINs are hashed locally.
+- **I. Intent Layer**: Signed SHA-256 intent hashes using `tweetnacl`. No network needed.
+- **II. Local State Layer**: `expo-sqlite` tracks `locked`, `pending`, and `confirmed` USDC balances.
+- **III. Validation Layer**: Receiver performs cryptographic signature and nonce checks before local acceptance.
+- **IV. Relay Layer**: Sync Engine pushes intents to `zypp-relayer`, which executes gasless transactions on Solana.
 
 ---
 
 ## 2. Progress Checklist
 
-### **Infrastructure & Setup**
+### **Completed & Verified**
 
-- [x] Defined Core Philosophy & Deliverables in `deliverables.md`
-- [x] Cloned and analyzed `zypp-relayer` service.
-- [x] Connected Supabase for online storage and authentication.
-- [x] Initialized local SQLite schema with `expo-sqlite`.
+- [x] **Deliverables & Architecture**: Updated in `deliverables.md`.
+- [x] **Local DB Schema**: SQLite migrations and tables for users, transactions, and sync queue.
+- [x] **Intent Logic**: `hashTransaction`, `signAndLockTransaction`, `verifyBeforeAccept`.
+- [x] **QR Exchange**: `CompactTransaction` encoding and QR scanner integration in `receive.tsx`.
+- [x] **Relayer Infrastructure**: BullMQ worker for transaction reconstruction and submission.
+- [x] **Sync Engine (Part 1)**: Basic queue processing for user profiles and transaction intents.
 
-### **Data Models (types/)**
+### **In-Progress / Current Task**
 
-- [x] `transaction.ts`: `Transaction` and `CompactTransaction` (QR-optimized).
-- [x] `user.ts`: `User` profile with balance locking fields.
-- [x] `qr.ts`: Universal QR payloads and `zypp.pay/` URI scheme.
-- [x] `sync.ts`: Unified sync queue types with `DIRTY`, `RELAYED`, and `CONFLICT` states.
-- [x] `database.ts`: Shared schema for local/remote DBs.
-
-### **Backend Logic (backend/)**
-
-- [x] `user.ts`:
-  - `createAccount`: Generates keypairs, hashes PIN, saves to SQLite/Supabase.
-  - `isUsernameAvailable`: Real-time online check.
-  - `syncUserToRemote`: Handles background profile sync and conflicts.
-  - `verifyUserPin`: Secure local PIN validation.
-  - `uploadProfilePicture`: Supabase Bucket integration.
+- [ ] **Auth Layer Enhancement**: Adding PIN fallback to `getAuthorizedSecretKey` when biometrics are disabled.
+- [ ] **Feedback Loop**: Implementing job status polling in `SyncEngine` to transition transactions from `RELAYED` to `CONFIRMED`.
+- [ ] **API Standardization**: Moving app from `/api/relay` to `/v1/intents` and `/v1/transactions/:jobId`.
 
 ---
 
-## 3. Database Schema
+## 3. Known Gaps & Critical Blockers
 
-### **Online (Supabase/Postgres)**
+### **Critical (Blocker)**
 
-- `users`: `id` (PK), `username`, `zypp_id`, `last_nonce`, `confirmed_balance`, etc.
-- `transactions`: `id` (PK), `sender`, `receiver`, `amount`, `signature`, `status`.
-- `sync_queue`: Tracks background sync jobs for the Relayer.
+- **On-Chain Authority**: The relayer builds standard USDC transfers, but the user only signed an _offline intent_. This requires a custom Solana program to verify the Ed25519 signature on-chain to move funds.
 
-### **Local (SQLite)**
+### **Functional Gaps**
 
-- Matches the online schema but adds `sync_status` (`DIRTY`, `SUCCESS`, `CONFLICT`) to the `users` table to manage offline-first consistency.
-
----
-
-## 4. Pending Tasks (Next Steps)
-
-### **Backend**
-
-1. **Transaction Functions**: Implement `createOfflineTransaction`, `validateReceivedTransaction`, and `relayTransactionToSolana`.
-2. **Sync Engine Implementation**: Create the background worker that monitors network status and processes the `sync_queue`.
-
-### **Frontend Integration**
-
-1. **Onboarding Wiring**: Connect `app/(auth)/create-account.tsx` to `backend/user.ts`.
-2. **Wallet View**: Fetch and display real balance and transaction history from SQLite.
-3. **Receive Screen**: Generate dynamic QR codes using the `ReceivePayload` type.
-4. **Send Screen**: Implement the "Scan to Pay" logic that parses the `TransactionPayload`.
-
-### **State Management**
-
-1. **Zustand Store**: Create `useUserStore` and `useTransactionStore` to act as a reactive cache for the SQLite data.
-
-### **State Management (store/)**
-
-- [x] `useUserStore.ts`: Zustand store for managing local user state, actions, and optimistic updates.
-- [ ] `useTransactionStore.ts`: (Pending) Store for managing the local transaction list and history.
+- **Confirmation Loop**: The app currently marks transactions as `RELAYED` and stops. It needs a polling mechanism to check the relayer's job status and update to `CONFIRMED`.
+- **Fund Recovery**: If the relayer fails to settle a transaction, the app must unlock the sender's `locked_usdc`.
+- **Global Nonce Sync**: Relayer needs a way to track nonces beyond the local jobs table to prevent cross-device replay.
 
 ---
 
-## 5. Important Files
+## 4. Next Steps for Current Turn
 
-- **Deliverables**: [deliverables.md](file:///Users/joshua/projects/zypp-labs/zypp-pay/deliverables.md)
-- **Types**: [types/index.ts](file:///Users/joshua/projects/zypp-labs/zypp-pay/types/index.ts)
-- **Local DB**: [db/local/schema.ts](file:///Users/joshua/projects/zypp-labs/zypp-pay/db/local/schema.ts)
-- **User Backend**: [backend/user.ts](file:///Users/joshua/projects/zypp-labs/zypp-pay/backend/user.ts)
-- **User Store**: [store/useUserStore.ts](file:///Users/joshua/projects/zypp-labs/zypp-pay/store/useUserStore.ts)
+1. **Standardize Endpoints**: Update `SyncEngine` to use the relayer's `/v1/` REST API.
+2. **Implement PIN Fallback**: Fix security gap in `getAuthorizedSecretKey`.
+3. **Add Polling Logic**: Enable `SyncEngine` to follow jobs until confirmation.

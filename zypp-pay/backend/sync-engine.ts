@@ -1,17 +1,23 @@
 import NetInfo from '@react-native-community/netinfo';
 import { getDB } from '../db/local/schema';
-import { SyncStatus, SyncEntityType, SyncQueueItem, User } from '../types';
-import { syncUserToRemote, getUserProfile, executeOnChainUSDCInit, refreshUserProfile } from './user';
-import { prepareForRelay } from './transaction';
+import { SyncStatus, SyncEntityType, TransactionStatus, User } from '../types';
+import { syncUserToRemote, executeOnChainUSDCInit, refreshUserProfile } from './user';
+import { prepareForRelay, unlockFundsOnFailure } from './transaction';
 import * as SecureStore from 'expo-secure-store';
+import * as Crypto from 'expo-crypto';
 import { Keypair } from '@solana/web3.js';
+import nacl from 'tweetnacl';
+import { Buffer } from 'buffer';
 
 const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL || 'https://relayer.zypp.pay';
 const USER_SECRET_KEY = 'zypp_user_secret_key';
+const POLLING_INTERVAL_MS = 15000; // Poll every 15 seconds
 
 class SyncEngine {
   private isProcessing = false;
+  private isPolling = false;
   private isOnline = false;
+  private pollingTimer: any = null;
 
   constructor() {
     // Listen for network changes
@@ -23,6 +29,9 @@ class SyncEngine {
       if (this.isOnline && !wasOnline) {
         console.log('[SyncEngine] Network back online, triggering queue process');
         this.processQueue().catch(console.error);
+        this.startPolling();
+      } else if (!this.isOnline) {
+        this.stopPolling();
       }
     });
   }
@@ -37,6 +46,93 @@ class SyncEngine {
     console.log(`[SyncEngine] Initial network state: ${this.isOnline ? 'ONLINE' : 'OFFLINE'}`);
     if (this.isOnline) {
       await this.processQueue();
+      this.startPolling();
+    }
+  }
+
+  /**
+   * Start periodic polling for relayed transactions
+   */
+  private startPolling() {
+    if (this.pollingTimer) return;
+    console.log('[SyncEngine] Starting transaction status polling');
+    this.pollingTimer = setInterval(() => this.pollRelayerStatus(), POLLING_INTERVAL_MS);
+  }
+
+  /**
+   * Stop periodic polling
+   */
+  private stopPolling() {
+    if (this.pollingTimer) {
+      clearInterval(this.pollingTimer);
+      this.pollingTimer = null;
+      console.log('[SyncEngine] Stopped transaction status polling');
+    }
+  }
+
+  /**
+   * Poll relayer for the status of all RELAYED transactions
+   */
+  public async pollRelayerStatus() {
+    if (this.isPolling || !this.isOnline) return;
+    this.isPolling = true;
+
+    try {
+      const db = await getDB();
+      const relayedTxs = await db.getAllAsync<any>(
+        `SELECT id, relayer_job_id FROM transactions WHERE status = ? AND relayer_job_id IS NOT NULL`,
+        [TransactionStatus.RELAYED]
+      );
+
+      if (relayedTxs.length === 0) {
+        this.isPolling = false;
+        return;
+      }
+
+      console.log(`[SyncEngine] Polling status for ${relayedTxs.length} relayed transactions`);
+
+      for (const tx of relayedTxs) {
+        try {
+          const response = await fetch(`${RELAYER_URL}/v1/transactions/${tx.relayer_job_id}`);
+          if (!response.ok) {
+            if (response.status === 404) {
+              console.warn(`[SyncEngine] Job ${tx.relayer_job_id} not found on relayer, marking as FAILED`);
+              await db.runAsync(
+                `UPDATE transactions SET status = ? WHERE id = ?`,
+                [TransactionStatus.FAILED, tx.id]
+              );
+              await unlockFundsOnFailure(tx.id);
+            }
+            continue;
+          }
+
+          const job = await response.json() as { status: string, txSignature?: string, lastError?: string };
+
+          if (job.status === 'completed' || job.status === 'confirmed') {
+            console.log(`[SyncEngine] Transaction ${tx.id} CONFIRMED on-chain`);
+            await db.runAsync(
+              `UPDATE transactions SET status = ?, tx_hash = ? WHERE id = ?`,
+              [TransactionStatus.CONFIRMED, job.txSignature || null, tx.id]
+            );
+            // Refresh user profile to reflect updated balance
+            await refreshUserProfile();
+          } else if (job.status === 'failed') {
+            console.error(`[SyncEngine] Transaction ${tx.id} FAILED on-chain: ${job.lastError}`);
+            await db.runAsync(
+              `UPDATE transactions SET status = ? WHERE id = ?`,
+              [TransactionStatus.FAILED, tx.id]
+            );
+            // Unlock funds if it was an outgoing transaction
+            await unlockFundsOnFailure(tx.id);
+          }
+        } catch (err) {
+          console.warn(`[SyncEngine] Failed to poll status for job ${tx.relayer_job_id}:`, err);
+        }
+      }
+    } catch (error) {
+      console.error('[SyncEngine] Error during status polling:', error);
+    } finally {
+      this.isPolling = false;
     }
   }
 
@@ -130,6 +226,9 @@ class SyncEngine {
    */
   private async handleUSDCInitializationSync(item: any) {
     console.log(`[SyncEngine] Handling USDC Initialization for ${item.id}`);
+    const user = await refreshUserProfile();
+    if (!user) throw new Error('User profile not found');
+
     const secretKeyString = await SecureStore.getItemAsync(USER_SECRET_KEY);
     if (!secretKeyString) throw new Error('No secret key found in SecureStore');
 
@@ -137,8 +236,42 @@ class SyncEngine {
     const keypair = Keypair.fromSecretKey(secretKey);
 
     try {
-      const signature = await executeOnChainUSDCInit(keypair);
-      console.log(`[SyncEngine] USDC Account initialized on-chain: ${signature}`);
+      // If user has SOL, they can pay for it themselves (Faster)
+      if (user.confirmedBalance > 0.003) {
+        console.log('[SyncEngine] User has SOL, performing direct on-chain initialization');
+        const signature = await executeOnChainUSDCInit(keypair);
+        console.log(`[SyncEngine] USDC Account initialized on-chain: ${signature}`);
+      } else {
+        // GASLESS: Use the relayer
+        console.log('[SyncEngine] User has no SOL, using gasless relayer for initialization');
+
+        const intent = {
+          id: await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `init-${user.id}-${Date.now()}`),
+          type: 'USDC_INITIALIZATION',
+          sender: user.id,
+          timestamp: Date.now(),
+        };
+
+        const message = new Uint8Array(Buffer.from(intent.id, 'hex'));
+        const signatureBytes = nacl.sign.detached(message, keypair.secretKey);
+        const signature = Buffer.from(signatureBytes).toString('base64');
+
+        const intentBundle = {
+          intent: { ...intent, signature }
+        };
+
+        const response = await fetch(`${RELAYER_URL}/v1/intents`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload: Buffer.from(JSON.stringify(intentBundle)).toString('base64') }),
+        });
+
+        if (!response.ok) {
+          throw new Error('Relayer failed to queue initialization during sync');
+        }
+
+        console.log('[SyncEngine] Gasless initialization intent sent to relayer');
+      }
 
       // Update local profile with new balance/status
       await refreshUserProfile();
@@ -165,7 +298,7 @@ class SyncEngine {
     const base64Payload = await prepareForRelay(data);
 
     try {
-      const response = await fetch(`${RELAYER_URL}/api/relay`, {
+      const response = await fetch(`${RELAYER_URL}/v1/intents`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -186,8 +319,8 @@ class SyncEngine {
       const db = await getDB();
       // Update transaction status locally
       await db.runAsync(
-        `UPDATE transactions SET status = ?, tx_hash = ? WHERE id = ?`,
-        [SyncStatus.RELAYED, result.signature || null, item.id]
+        `UPDATE transactions SET status = ?, relayer_job_id = ?, tx_hash = ? WHERE id = ?`,
+        [TransactionStatus.RELAYED, result.jobId, result.signature || null, item.id]
       );
 
       // Mark queue item as success
@@ -195,6 +328,9 @@ class SyncEngine {
         `UPDATE sync_queue SET status = ? WHERE id = ? AND type = ?`,
         [SyncStatus.SUCCESS, item.id, item.type]
       );
+
+      // Start polling if not already
+      this.startPolling();
     } catch (error) {
       console.error(`[SyncEngine] Relay failed for ${item.id}:`, error);
       throw error;

@@ -23,6 +23,10 @@ export const initDB = async () => {
     await db.execAsync(`ALTER TABLE users ADD COLUMN usdc_initialized INTEGER DEFAULT 0;`);
     console.log('[DB] Added usdc_initialized column');
   } catch (e) { }
+  try {
+    await db.execAsync(`ALTER TABLE users ADD COLUMN usdc_delegated_amount REAL DEFAULT 0;`);
+    console.log('[DB] Added usdc_delegated_amount column');
+  } catch (e) { }
 
   // Migration: Add new transaction columns if they don't exist
   try {
@@ -42,6 +46,10 @@ export const initDB = async () => {
     console.log('[DB] Added tx_hash column');
   } catch (e) { }
   try {
+    await db.execAsync(`ALTER TABLE transactions ADD COLUMN relayer_job_id TEXT;`);
+    console.log('[DB] Added relayer_job_id column');
+  } catch (e) { }
+  try {
     await db.execAsync(`ALTER TABLE sync_queue ADD COLUMN priority INTEGER DEFAULT 0;`);
     console.log('[DB] Added priority column');
   } catch (e) { }
@@ -57,6 +65,7 @@ export const initDB = async () => {
       confirmed_balance REAL DEFAULT 0,
       usdc_balance REAL DEFAULT 0,
       usdc_initialized INTEGER DEFAULT 0,
+      usdc_delegated_amount REAL DEFAULT 0,
       locked_funds REAL DEFAULT 0,
       locked_usdc REAL DEFAULT 0,
       pending_incoming REAL DEFAULT 0,
@@ -81,6 +90,7 @@ export const initDB = async () => {
       status TEXT NOT NULL,
       direction TEXT,
       tx_hash TEXT,
+      relayer_job_id TEXT,
       metadata TEXT,
       FOREIGN KEY(sender) REFERENCES users(id),
       FOREIGN KEY(receiver) REFERENCES users(id)

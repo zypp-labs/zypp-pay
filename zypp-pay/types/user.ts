@@ -11,6 +11,7 @@ export interface User {
   confirmedBalance: number; // SOL balance (for gas and secondary use)
   usdcBalance: number; // USDC balance (primary stablecoin for payments)
   usdcInitialized: boolean; // Whether the USDC Associated Token Account exists
+  usdcDelegatedAmount: number; // How much USDC is delegated to the relayer
 
   lockedFunds: number; // SOL locked
   lockedUsdc: number; // USDC locked
