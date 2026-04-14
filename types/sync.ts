@@ -37,13 +37,23 @@ export interface NetworkState {
  */
 export interface RelayerSuccessResponse {
   jobId: string;
-  status: 'queued' | 'confirmed' | 'failed';
+  status: 'queued' | 'sent' | 'confirmed' | 'failed';
 }
 
 export interface RelayerConflictResponse {
   error: 'Conflict';
-  code: 'DUPLICATE_TRANSACTION';
+  code: 'DUPLICATE_INTENT';
   message: string;
   jobId: string;
   status: string;
+}
+
+export interface RelayerJobStatusResponse {
+  jobId: string;
+  status: 'queued' | 'sent' | 'confirmed' | 'failed';
+  retryCount: number;
+  lastError?: string | null;
+  txSignature?: string;
+  createdAt: string;
+  updatedAt: string;
 }

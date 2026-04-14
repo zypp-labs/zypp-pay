@@ -6,6 +6,7 @@ import { getAuthorizedSecretKey, getUserProfile, getLocalState } from './user';
 import nacl from 'tweetnacl';
 import { Buffer } from 'buffer';
 import { SyncStatus, SyncEntityType } from '../types/sync';
+import { buildIntentMetadata, getTransferCanonicalPayload, signableMessageForIntentId } from './intent-security';
 
 /**
  * PRODUCTION-READY Nonce Engine
@@ -23,15 +24,7 @@ export const generateNonce = async (): Promise<string> => {
  * Hashes a transaction intent using SHA-256 for deterministic identification.
  */
 export const hashTransaction = async (tx: Partial<Transaction>): Promise<string> => {
-    const body = JSON.stringify({
-        s: tx.sender,
-        r: tx.receiver,
-        a: tx.amount,
-        f: tx.fee,
-        t: tx.total,
-        n: tx.nonce,
-        ts: tx.timestamp,
-    });
+    const body = getTransferCanonicalPayload(tx);
 
     // Stable SHA-256 hash for intent identification
     const hash = await Crypto.digestStringAsync(
@@ -100,7 +93,7 @@ export const createTransaction = async (
 
     // Pull hot wallet from env
     const hotWallet = process.env.EXPO_PUBLIC_HOT_WALLET;
-    if (!hotWallet) console.warn('[Transaction] EXPO_PUBLIC_HOT_WALLET not set');
+    if (!hotWallet) throw new Error('EXPO_PUBLIC_HOT_WALLET is required for secure intent metadata');
 
     const tx: Partial<Transaction> = {
         sender: user.id,
@@ -112,10 +105,7 @@ export const createTransaction = async (
         timestamp,
         status: TransactionStatus.CREATED,
         direction: 'sent',
-        metadata: {
-            hw: hotWallet,
-            v: 1 // Protocol Version
-        }
+        metadata: buildIntentMetadata(hotWallet)
     };
 
     tx.id = await hashTransaction(tx);
@@ -130,8 +120,8 @@ export const signAndLockTransaction = async (tx: Transaction, pin?: string): Pro
     const secretKey = await getAuthorizedSecretKey('Authorize to sign your payment', pin);
     const keypair = Keypair.fromSecretKey(secretKey);
 
-    // Sign the SHA-256 intent hash
-    const message = Buffer.from(tx.id, 'hex');
+    // Sign domain-separated intent message to prevent cross-protocol replay
+    const message = await signableMessageForIntentId(tx.id);
     const signature = nacl.sign.detached(message, keypair.secretKey);
 
     const signedTx: Transaction = {
@@ -210,7 +200,7 @@ export const verifyBeforeAccept = async (tx: Transaction): Promise<boolean> => {
 
     // 2. Cryptographic Signature Check
     try {
-        const message = Buffer.from(tx.id, 'hex');
+        const message = await signableMessageForIntentId(tx.id);
         const signature = Buffer.from(tx.signature, 'base64');
         const publicKey = new PublicKey(tx.sender).toBytes();
 
@@ -228,6 +218,7 @@ export const verifyBeforeAccept = async (tx: Transaction): Promise<boolean> => {
     // 4. Protocol Invariants
     const expectedFee = Number(process.env.EXPO_PUBLIC_FEE_AMOUNT || '0.01');
     if (tx.fee !== expectedFee) return false;
+    if (tx.metadata?.app !== 'zypp-pay' || tx.metadata?.v !== 1) return false;
 
     return true;
 };

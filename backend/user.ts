@@ -7,6 +7,7 @@ import { getDB } from '../db/local/schema';
 import { User, SyncStatus, SyncEntityType, UserLocalState } from '../types';
 import nacl from 'tweetnacl';
 import { Buffer } from 'buffer';
+import { buildIntentMetadata, signableMessageForIntentId } from './intent-security';
 
 const USER_SECRET_KEY = 'zypp_user_secret_key';
 const USER_PIN_KEY = 'zypp_user_pin';
@@ -17,10 +18,15 @@ import { Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
 
 import NetInfo from '@react-native-community/netinfo';
 
-const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL || 'https://relayer.zypp.pay';
-const SOLANA_RPC_URL = process.env.EXPO_PUBLIC_SOLANA_CLUSTER === 'mainnet-beta'
-    ? 'https://api.mainnet-beta.solana.com'
-    : 'https://api.devnet.solana.com';
+const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL;
+if (!RELAYER_URL) {
+    throw new Error('EXPO_PUBLIC_RELAYER_URL is required');
+}
+const RELAYER_API_KEY = process.env.EXPO_PUBLIC_RELAYER_API_KEY;
+const SOLANA_RPC_URL = process.env.EXPO_PUBLIC_SOLANA_RPC_URL;
+if (!SOLANA_RPC_URL) {
+    throw new Error('EXPO_PUBLIC_SOLANA_RPC_URL is required');
+}
 
 const USDC_MINT_ADDRESS = process.env.EXPO_PUBLIC_USDC_MINT_ADDRESS!;
 
@@ -171,26 +177,44 @@ export const initializeUSDCAccount = async (pin?: string): Promise<{ status: 'co
             // GASLESS: User has no SOL, use the relayer
             console.log('[UserBackend] User has no SOL, using gasless relayer for initialization');
 
+            const hotWallet = process.env.EXPO_PUBLIC_HOT_WALLET;
+            if (!hotWallet) throw new Error('EXPO_PUBLIC_HOT_WALLET is required for secure relay intents');
+            const nonce = await Crypto.digestStringAsync(
+                Crypto.CryptoDigestAlgorithm.SHA256,
+                `init-nonce:${user.id}:${Date.now()}`
+            );
+
             // Create a simple intent for initialization
             const intent = {
-                id: await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `init-${user.id}-${Date.now()}`),
                 type: 'USDC_INITIALIZATION',
                 sender: user.id,
+                nonce,
                 timestamp: Date.now(),
+                metadata: buildIntentMetadata(hotWallet),
             };
+            const idMaterial = JSON.stringify({
+                type: intent.type,
+                sender: intent.sender,
+                nonce: intent.nonce,
+                ts: intent.timestamp,
+            });
+            const id = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, idMaterial);
 
             // Sign the intent
-            const message = new Uint8Array(Buffer.from(intent.id, 'hex'));
+            const message = await signableMessageForIntentId(id);
             const signatureBytes = nacl.sign.detached(message, keypair.secretKey);
             const signature = Buffer.from(signatureBytes).toString('base64');
 
             const intentBundle = {
-                intent: { ...intent, signature }
+                intent: { ...intent, id, signature }
             };
+
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (RELAYER_API_KEY) headers['x-relayer-api-key'] = RELAYER_API_KEY;
 
             const response = await fetch(`${RELAYER_URL}/v1/intents`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify({ payload: Buffer.from(JSON.stringify(intentBundle)).toString('base64') }),
             });
 

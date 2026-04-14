@@ -1,6 +1,6 @@
 import NetInfo from '@react-native-community/netinfo';
 import { getDB } from '../db/local/schema';
-import { SyncStatus, SyncEntityType, TransactionStatus, User } from '../types';
+import { SyncStatus, SyncEntityType, TransactionStatus, RelayerJobStatusResponse } from '../types';
 import { syncUserToRemote, executeOnChainUSDCInit, refreshUserProfile } from './user';
 import { prepareForRelay, unlockFundsOnFailure } from './transaction';
 import * as SecureStore from 'expo-secure-store';
@@ -8,10 +8,18 @@ import * as Crypto from 'expo-crypto';
 import { Keypair } from '@solana/web3.js';
 import nacl from 'tweetnacl';
 import { Buffer } from 'buffer';
+import { buildIntentMetadata, signableMessageForIntentId } from './intent-security';
 
-const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL || 'https://relayer.zypp.pay';
+const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL;
+if (!RELAYER_URL) {
+  throw new Error('EXPO_PUBLIC_RELAYER_URL is required');
+}
+const RELAYER_API_KEY = process.env.EXPO_PUBLIC_RELAYER_API_KEY;
 const USER_SECRET_KEY = 'zypp_user_secret_key';
-const POLLING_INTERVAL_MS = 15000; // Poll every 15 seconds
+const POLLING_INTERVAL_MS = Number(process.env.EXPO_PUBLIC_RELAYER_POLL_INTERVAL_MS);
+if (!Number.isFinite(POLLING_INTERVAL_MS) || POLLING_INTERVAL_MS <= 0) {
+  throw new Error('EXPO_PUBLIC_RELAYER_POLL_INTERVAL_MS must be a positive number');
+}
 
 class SyncEngine {
   private isProcessing = false;
@@ -106,9 +114,9 @@ class SyncEngine {
             continue;
           }
 
-          const job = await response.json() as { status: string, txSignature?: string, lastError?: string };
+          const job = await response.json() as RelayerJobStatusResponse;
 
-          if (job.status === 'completed' || job.status === 'confirmed') {
+          if (job.status === 'confirmed') {
             console.log(`[SyncEngine] Transaction ${tx.id} CONFIRMED on-chain`);
             await db.runAsync(
               `UPDATE transactions SET status = ?, tx_hash = ? WHERE id = ?`,
@@ -116,6 +124,9 @@ class SyncEngine {
             );
             // Refresh user profile to reflect updated balance
             await refreshUserProfile();
+          } else if (job.status === 'sent' || job.status === 'queued') {
+            // Still in-flight on relayer; keep local status as RELAYED.
+            continue;
           } else if (job.status === 'failed') {
             console.error(`[SyncEngine] Transaction ${tx.id} FAILED on-chain: ${job.lastError}`);
             await db.runAsync(
@@ -162,14 +173,96 @@ class SyncEngine {
 
       console.log(`[SyncEngine] Found ${items.length} items to sync`);
 
-      for (const item of items) {
+      const txItems = items.filter((item: any) => item.type === SyncEntityType.TRANSACTION);
+      const otherItems = items.filter((item: any) => item.type !== SyncEntityType.TRANSACTION);
+
+      for (const item of otherItems) {
         await this.processItem(item);
+      }
+
+      if (txItems.length > 0) {
+        await this.processTransactionBatch(txItems);
       }
     } catch (error) {
       console.error('[SyncEngine] Error during queue processing:', error);
     } finally {
       this.isProcessing = false;
       console.log('[SyncEngine] Queue processing finished');
+    }
+  }
+
+  private async processTransactionBatch(items: any[]) {
+    const db = await getDB();
+    const now = Date.now();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (RELAYER_API_KEY) headers['x-relayer-api-key'] = RELAYER_API_KEY;
+
+    for (const item of items) {
+      await db.runAsync(
+        `UPDATE sync_queue SET status = ?, last_attempt = ? WHERE id = ? AND type = ?`,
+        [SyncStatus.IN_PROGRESS, now, item.id, item.type]
+      );
+    }
+
+    const payloads: string[] = [];
+    for (const item of items) {
+      const data = JSON.parse(item.data);
+      const base64Payload = await prepareForRelay(data);
+      payloads.push(base64Payload);
+    }
+
+    try {
+      const response = await fetch(`${RELAYER_URL}/v1/intents/batch`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ payloads }),
+      });
+      if (!response.ok) {
+        throw new Error(`Batch relay failed: ${await response.text()}`);
+      }
+
+      const result = await response.json() as {
+        results: Array<{ statusCode: number; jobId?: string; message?: string }>;
+      };
+
+      for (let i = 0; i < result.results.length; i++) {
+        const relayResult = result.results[i];
+        const item = items[i];
+        if (!item) continue;
+
+        if (relayResult.statusCode === 202 && relayResult.jobId) {
+          await db.runAsync(
+            `UPDATE transactions SET status = ?, relayer_job_id = ? WHERE id = ?`,
+            [TransactionStatus.RELAYED, relayResult.jobId, item.id]
+          );
+          await db.runAsync(
+            `UPDATE sync_queue SET status = ? WHERE id = ? AND type = ?`,
+            [SyncStatus.SUCCESS, item.id, item.type]
+          );
+        } else {
+          const retryCount = (item.retry_count || 0) + 1;
+          await db.runAsync(
+            `UPDATE sync_queue SET status = ?, retry_count = ?, error = ?, last_attempt = ? WHERE id = ? AND type = ?`,
+            [
+              SyncStatus.FAILED,
+              retryCount,
+              relayResult.message || 'Relayer rejected transaction in batch',
+              Date.now(),
+              item.id,
+              item.type,
+            ]
+          );
+        }
+      }
+      this.startPolling();
+    } catch (error) {
+      for (const item of items) {
+        const retryCount = (item.retry_count || 0) + 1;
+        await db.runAsync(
+          `UPDATE sync_queue SET status = ?, retry_count = ?, error = ?, last_attempt = ? WHERE id = ? AND type = ?`,
+          [SyncStatus.FAILED, retryCount, (error as Error).message, Date.now(), item.id, item.type]
+        );
+      }
     }
   }
 
@@ -196,7 +289,7 @@ class SyncEngine {
         await this.handleUSDCInitializationSync(item);
       }
 
-      console.log(`[SyncEngine] Item ${item.id} synced successfully`);
+    console.log(`[SyncEngine] Item ${item.id} synced successfully`);
     } catch (error) {
       const retryCount = (item.retry_count || 0) + 1;
       console.error(`[SyncEngine] Failed to sync item ${item.id} (Retry #${retryCount}):`, error);
@@ -245,24 +338,40 @@ class SyncEngine {
         // GASLESS: Use the relayer
         console.log('[SyncEngine] User has no SOL, using gasless relayer for initialization');
 
+        const hotWallet = process.env.EXPO_PUBLIC_HOT_WALLET;
+        if (!hotWallet) throw new Error('EXPO_PUBLIC_HOT_WALLET is required for secure relay intents');
+        const nonce = await Crypto.digestStringAsync(
+          Crypto.CryptoDigestAlgorithm.SHA256,
+          `init-nonce:${user.id}:${Date.now()}`
+        );
         const intent = {
-          id: await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `init-${user.id}-${Date.now()}`),
           type: 'USDC_INITIALIZATION',
           sender: user.id,
+          nonce,
           timestamp: Date.now(),
+          metadata: buildIntentMetadata(hotWallet),
         };
+        const idMaterial = JSON.stringify({
+          type: intent.type,
+          sender: intent.sender,
+          nonce: intent.nonce,
+          ts: intent.timestamp,
+        });
+        const id = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, idMaterial);
 
-        const message = new Uint8Array(Buffer.from(intent.id, 'hex'));
+        const message = await signableMessageForIntentId(id);
         const signatureBytes = nacl.sign.detached(message, keypair.secretKey);
         const signature = Buffer.from(signatureBytes).toString('base64');
 
         const intentBundle = {
-          intent: { ...intent, signature }
+          intent: { ...intent, id, signature }
         };
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (RELAYER_API_KEY) headers['x-relayer-api-key'] = RELAYER_API_KEY;
 
         const response = await fetch(`${RELAYER_URL}/v1/intents`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ payload: Buffer.from(JSON.stringify(intentBundle)).toString('base64') }),
         });
 
@@ -298,11 +407,11 @@ class SyncEngine {
     const base64Payload = await prepareForRelay(data);
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (RELAYER_API_KEY) headers['x-relayer-api-key'] = RELAYER_API_KEY;
       const response = await fetch(`${RELAYER_URL}/v1/intents`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({
           payload: base64Payload
         }),
