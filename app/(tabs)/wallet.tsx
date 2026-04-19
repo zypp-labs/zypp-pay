@@ -6,7 +6,7 @@ import { ChevronRightIcon, LogOutIcon, RefreshCwIcon, WalletIcon } from 'lucide-
 import { useUserStore } from '@/store/useUserStore';
 import { router, useFocusEffect } from 'expo-router';
 import Animated, { FadeInDown, FadeInRight, ZoomIn, FadeIn, FadeInUp } from 'react-native-reanimated';
-import { getLocalTransactions } from '@/backend/transaction';
+import { getLocalTransactions, retryFailedTransaction } from '@/backend/transaction';
 import { Transaction, TransactionStatus } from '@/types/transaction';
 import NetInfo from '@react-native-community/netinfo';
 import PinInput from '@/components/ui/pin-input';
@@ -106,6 +106,19 @@ const Wallet = () => {
         }
       ]
     );
+  };
+
+  const handleRetryTransaction = async (txId: string) => {
+    setIsLoading(true);
+    try {
+      await retryFailedTransaction(txId);
+      Alert.alert("Retrying", "Transaction has been re-queued and will sync automatically.");
+      await onRefresh();
+    } catch (error) {
+      Alert.alert("Retry Failed", (error as Error).message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Transaction List
@@ -371,10 +384,22 @@ const Wallet = () => {
                     <Text className="text-base font-semibold">
                       {tx.direction === 'sent' ? '-' : '+'}${tx.amount.toFixed(2)}
                     </Text>
-                    <Text className={cn(
-                      "text-[12px] font-semibold mt-0.5 uppercase",
-                      tx.status === TransactionStatus.CONFIRMED ? "text-[#21fe72]" : "text-[#ffd149]"
-                    )}>{tx.status}</Text>
+                    <View className="items-end">
+                      <Text className={cn(
+                        "text-[12px] font-semibold mt-0.5 uppercase",
+                        tx.status === TransactionStatus.CONFIRMED ? "text-[#21fe72]" :
+                          tx.status === TransactionStatus.FAILED ? "text-red-500" : "text-[#ffd149]"
+                      )}>{tx.status}</Text>
+                      {tx.status === TransactionStatus.FAILED && (
+                        <TouchableOpacity
+                          onPress={() => handleRetryTransaction(tx.id)}
+                          className="mt-1.5 bg-red-500/20 px-2 py-1 rounded-md"
+                          disabled={isLoading}
+                        >
+                          <Text className="text-[10px] font-bold text-red-500 uppercase">1-Tap Retry</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   </View>
                 </TouchableOpacity>
               </Animated.View>

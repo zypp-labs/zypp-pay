@@ -9,6 +9,18 @@ import { Keypair } from '@solana/web3.js';
 import nacl from 'tweetnacl';
 import { Buffer } from 'buffer';
 import { buildIntentMetadata, signableMessageForIntentId } from './intent-security';
+import * as Notifications from 'expo-notifications';
+
+// Configure how notifications behave when the app is in the foreground
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL;
 if (!RELAYER_URL) {
@@ -79,6 +91,27 @@ class SyncEngine {
   }
 
   /**
+   * Helper to send local push notifications
+   */
+  private async sendNotification(title: string, body: string) {
+    try {
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status !== 'granted') return;
+
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          sound: true,
+        },
+        trigger: null, // Send immediately
+      });
+    } catch (error) {
+      console.warn('[SyncEngine] Failed to send notification:', error);
+    }
+  }
+
+  /**
    * Poll relayer for the status of all RELAYED transactions
    */
   public async pollRelayerStatus() {
@@ -88,7 +121,7 @@ class SyncEngine {
     try {
       const db = await getDB();
       const relayedTxs = await db.getAllAsync<any>(
-        `SELECT id, relayer_job_id FROM transactions WHERE status = ? AND relayer_job_id IS NOT NULL`,
+        `SELECT id, relayer_job_id, amount, direction, receiver, sender FROM transactions WHERE status = ? AND relayer_job_id IS NOT NULL`,
         [TransactionStatus.RELAYED]
       );
 
@@ -124,6 +157,12 @@ class SyncEngine {
             );
             // Refresh user profile to reflect updated balance
             await refreshUserProfile();
+
+            // Trigger Notification
+            const otherParty = tx.direction === 'sent' ? tx.receiver : tx.sender;
+            const action = tx.direction === 'sent' ? 'sent to' : 'received from';
+            await this.sendNotification('Confirmed', `${tx.amount} USDC ${action} ${otherParty}`);
+
           } else if (job.status === 'sent' || job.status === 'queued') {
             // Still in-flight on relayer; keep local status as RELAYED.
             continue;
@@ -135,6 +174,10 @@ class SyncEngine {
             );
             // Unlock funds if it was an outgoing transaction
             await unlockFundsOnFailure(tx.id);
+
+            // Trigger Notification
+            const otherParty = tx.direction === 'sent' ? tx.receiver : tx.sender;
+            await this.sendNotification('Failed', `Transfer of ${tx.amount} USDC with ${otherParty} failed.`);
           }
         } catch (err) {
           console.warn(`[SyncEngine] Failed to poll status for job ${tx.relayer_job_id}:`, err);
@@ -289,7 +332,7 @@ class SyncEngine {
         await this.handleUSDCInitializationSync(item);
       }
 
-    console.log(`[SyncEngine] Item ${item.id} synced successfully`);
+      console.log(`[SyncEngine] Item ${item.id} synced successfully`);
     } catch (error) {
       const retryCount = (item.retry_count || 0) + 1;
       console.error(`[SyncEngine] Failed to sync item ${item.id} (Retry #${retryCount}):`, error);

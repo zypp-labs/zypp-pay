@@ -359,6 +359,50 @@ export const checkTransactionStatus = async (txId: string): Promise<TransactionS
 };
 
 /**
+ * 1-Tap Retry for Failed Transactions
+ */
+export const retryFailedTransaction = async (txId: string): Promise<void> => {
+    const db = await getDB();
+    const tx = await db.getFirstAsync<any>(`SELECT * FROM transactions WHERE id = ? AND status = ?`, [txId, TransactionStatus.FAILED]);
+    if (!tx) throw new Error('Transaction not found or not in failed state');
+
+    await db.withTransactionAsync(async () => {
+        // If it was a sent transaction, we must re-lock the funds to ensure safety
+        if (tx.direction === 'sent') {
+            const user = await db.getFirstAsync<any>(`SELECT confirmed_balance, locked_usdc FROM users WHERE id = ?`, [tx.sender]);
+            if (!user || (user.confirmed_balance - user.locked_usdc) < tx.total) {
+                throw new Error('Insufficient balance to retry this transaction. Funds may have been spent.');
+            }
+            await db.runAsync(
+                `UPDATE users SET locked_usdc = locked_usdc + ? WHERE id = ?`,
+                [tx.total, tx.sender]
+            );
+        }
+
+        // Set the status back to LOCKED (if sent) or PENDING_RECEIVED (if received)
+        const newStatus = tx.direction === 'sent' ? TransactionStatus.LOCKED : TransactionStatus.PENDING_RECEIVED;
+
+        await db.runAsync(
+            `UPDATE transactions SET status = ?, relayer_job_id = NULL, tx_hash = NULL WHERE id = ?`,
+            [newStatus, tx.id]
+        );
+
+        // Put it back in the sync queue to trigger the sync engine immediately when online
+        await db.runAsync(
+            `INSERT OR REPLACE INTO sync_queue (id, type, status, retry_count, priority, data) VALUES (?, ?, ?, ?, ?, ?)`,
+            [
+                tx.id,
+                SyncEntityType.TRANSACTION,
+                SyncStatus.PENDING,
+                0,
+                1, // High priority
+                JSON.stringify({ ...tx, status: newStatus })
+            ]
+        );
+    });
+};
+
+/**
  * Data Access
  */
 export const getLocalTransactions = async (limit: number = 20): Promise<Transaction[]> => {

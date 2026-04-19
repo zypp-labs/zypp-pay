@@ -464,9 +464,9 @@ const Send = () => {
               className="w-full max-w-[340px] items-center"
             >
               <View className="bg-white p-8 rounded-[48px] items-center w-full">
-                <Text className="text-black text-2xl font-bold mb-2">Proof of Payment</Text>
-                <Text className="text-black/40 text-base font-medium mb-8 text-center">
-                  Ask the recipient to scan this QR to witness and accept the payment.
+                <Text className="text-black text-2xl font-bold mb-2 text-center">Payment Generated</Text>
+                <Text className="text-black/60 text-base font-medium mb-6 text-center">
+                  Your money is safely locked. Have the recipient scan this QR to accept the offline payment.
                 </Text>
 
                 <View className="p-4 bg-white rounded-[32px] shadow-2xl">

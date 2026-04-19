@@ -8,27 +8,37 @@
     "scheme": "zypp-pay",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/images/splash-icon.png",
+        "splash": {
+      "image": "./assets/icons/splash-icon-dark.png",
       "resizeMode": "contain",
-      "backgroundColor": "#5B21B6"
+      "backgroundColor": "#ffffff",
+      "dark": {
+        "image": "./assets/icons/splash-icon-light.png",
+        "backgroundColor": "#000000"
+      }
     },
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "This app needs access to your photo library to select and save images.",
         "NSPhotoLibraryAddUsageDescription": "This app needs permission to save photos to your photo library.",
-        "NSCameraUsageDescription": "This app needs access to your camera to take photos.",
+        "NSCameraUsageDescription": "This app needs access to your camera to scan QR codes.",
         "NSLocationWhenInUseUsageDescription": "This app needs access to your location to provide location-based features.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "This app needs access to your location to provide location-based features.",
         "NSContactsUsageDescription": "This app needs access to your contacts to help you connect with friends.",
         "NSUserTrackingUsageDescription": "This app needs permission to track your activity across other apps and websites.",
+        "NSUserNotificationUsageDescription": "This app needs permission to send you notifications.",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "bundleIdentifier": "com.zypplabs.zypppay"
+      "bundleIdentifier": "com.zypplabs.pay",
+       "icon": {
+        "dark": "./assets/icons/ios-dark.png",
+        "light": "./assets/icons/ios-light.png",
+        "tinted": "./assets/icons/ios-tinted.png"
+       }
     },
     "android": {
-      "package": "com.zypplabs.zypppay",
+      "package": "com.zypplabs.pay",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#5B21B6"
@@ -47,7 +57,8 @@
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_ADMIN",
         "android.permission.BLUETOOTH_CONNECT",
-        "android.permission.NFC"
+        "android.permission.NFC",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -60,9 +71,13 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/icons/splash-icon-dark.png",
           "imageWidth": 200,
           "resizeMode": "contain",
+          "dark": {
+            "image": "./assets/icons/splash-icon-light.png",
+            "backgroundColor": "#000000"
+          },
           "backgroundColor": "#ffffff"
         }
       ],
@@ -77,7 +92,8 @@
           "microphonePermission": "Allow Zypp Pay to access your microphone."
         }
       ],
-      "expo-av"
+      "expo-av",
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true

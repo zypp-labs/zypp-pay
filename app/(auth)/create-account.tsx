@@ -1,4 +1,4 @@
-import { View, Image, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native'
+import { View, Image, TouchableOpacity, TextInput, ActivityIndicator, Alert, Switch } from 'react-native'
 import React, { useState, useEffect } from 'react'
 import { SafeAreaView, useColorScheme, Text, EyeIcon, EyeOffIcon, UploadIcon, Button } from '@/components/ui'
 import { router } from 'expo-router'
@@ -8,6 +8,8 @@ import Animated, { FadeIn, FadeOut, FadeInDown, FadeInUp, Layout, ZoomIn } from 
 import { useUserStore } from '@/store/useUserStore'
 import * as userBackend from '@/backend/user'
 import * as ImagePicker from 'expo-image-picker'
+import { CameraIcon, BellIcon } from 'lucide-react-native'
+import { PermissionRequester } from '@/components/ui/permission-requester'
 
 const CreateAccount = () => {
     const [currentStep, setCurrentStep] = useState(1);
@@ -27,7 +29,7 @@ const CreateAccount = () => {
         checkBiometrics();
     }, []);
 
-    const totalSteps = 3;
+    const totalSteps = 4; // Increased to 4 to include Permissions step
     const theme = useColorScheme()
 
     const isContinueDisabled =
@@ -63,26 +65,29 @@ const CreateAccount = () => {
                     return;
                 }
                 console.log(`[Onboarding] Username ${username} is available`);
+            } else if (currentStep === 3) {
+                // Actually create the account here, before the permissions screen
+                // That way, when they finish permissions, they just go straight to the wallet
+                console.log(`[Onboarding] Finalizing account creation for ${username}`);
+                setIsLoading(true);
+                try {
+                    const newUser = await userBackend.createAccount(username, pin);
+                    console.log(`[Onboarding] Account created successfully for ${username}`, newUser.id);
+                    setUser(newUser);
+                } catch (error) {
+                    console.error(`[Onboarding] Account creation failed:`, error);
+                    Alert.alert("Error", (error as Error).message);
+                    setIsLoading(false);
+                    return; // Don't advance to step 4
+                } finally {
+                    setIsLoading(false);
+                }
             }
             setCurrentStep(prev => prev + 1);
         } else {
-            console.log(`[Onboarding] Finalizing account creation for ${username}`);
-            setIsLoading(true);
-            try {
-                // 1. Create the account
-                const newUser = await userBackend.createAccount(username, pin);
-                console.log(`[Onboarding] Account created successfully for ${username}`, newUser.id);
-                setUser(newUser);
-
-                // 2. The backend already updates local state to onboardingComplete: true
-                console.log(`[Onboarding] Onboarding complete, navigating to wallet`);
-                router.replace("/(tabs)/wallet");
-            } catch (error) {
-                console.error(`[Onboarding] Account creation failed:`, error);
-                Alert.alert("Error", (error as Error).message);
-            } finally {
-                setIsLoading(false);
-            }
+            // After Step 4 (Permissions)
+            console.log(`[Onboarding] Onboarding complete, navigating to wallet`);
+            router.replace("/(tabs)/wallet");
         }
     };
 
@@ -229,6 +234,70 @@ const CreateAccount = () => {
                                             For security purposes, your Zypp Pay Account can only be logged in on one device at a time.
                                         </Text>
                                     </View>
+                                </Animated.View>
+                            </View>
+                        )}
+                        {currentStep === 4 && (
+                            <View className="flex-1">
+                                <View className='flex flex-col items-start justify-center gap-2 mt-10 mb-8'>
+                                    <Text className='text-3xl font-semibold tracking-[-0.9]'>Enable Permissions</Text>
+                                    <Text className='text-lg font-medium tracking-[-0.5] leading-tight opacity-60'>Zypp needs these permissions to scan QR codes and keep you updated on your transactions.</Text>
+                                </View>
+
+                                <View className="w-full gap-4">
+                                    <PermissionRequester permission="camera">
+                                        {({ status, requestPermission }) => (
+                                            <View className="flex-row items-center justify-between p-4 bg-black/5 dark:bg-white/5 rounded-2xl">
+                                                <View className="flex-row items-center gap-3">
+                                                    <View className="w-10 h-10 rounded-full bg-black/10 dark:bg-white/10 items-center justify-center">
+                                                        <CameraIcon size={20} color={theme === 'light' ? 'black' : 'white'} />
+                                                    </View>
+                                                    <View>
+                                                        <Text className="font-semibold text-lg">Camera</Text>
+                                                        <Text className="opacity-60 text-sm">For scanning QR codes</Text>
+                                                    </View>
+                                                </View>
+                                                <Switch
+                                                    value={status === 'granted'}
+                                                    onValueChange={requestPermission}
+                                                    disabled={status === 'granted'}
+                                                />
+                                            </View>
+                                        )}
+                                    </PermissionRequester>
+
+                                    <PermissionRequester permission="notifications">
+                                        {({ status, requestPermission }) => (
+                                            <View className="flex-row items-center justify-between p-4 bg-black/5 dark:bg-white/5 rounded-2xl">
+                                                <View className="flex-row items-center gap-3">
+                                                    <View className="w-10 h-10 rounded-full bg-black/10 dark:bg-white/10 items-center justify-center">
+                                                        <BellIcon size={20} color={theme === 'light' ? 'black' : 'white'} />
+                                                    </View>
+                                                    <View>
+                                                        <Text className="font-semibold text-lg">Notifications</Text>
+                                                        <Text className="opacity-60 text-sm">For transaction alerts</Text>
+                                                    </View>
+                                                </View>
+                                                <Switch
+                                                    value={status === 'granted'}
+                                                    onValueChange={requestPermission}
+                                                    disabled={status === 'granted'}
+                                                />
+                                            </View>
+                                        )}
+                                    </PermissionRequester>
+                                </View>
+
+                                <Animated.View
+                                    entering={FadeInUp.delay(600).springify()}
+                                    className="absolute bottom-28 left-0 right-0"
+                                >
+                                    <TouchableOpacity
+                                        onPress={handleContinue}
+                                        className="h-14 rounded-[18px] bg-black dark:bg-white items-center justify-center"
+                                    >
+                                        <Text className="text-lg font-semibold text-white dark:text-black">Finish Setup</Text>
+                                    </TouchableOpacity>
                                 </Animated.View>
                             </View>
                         )}
