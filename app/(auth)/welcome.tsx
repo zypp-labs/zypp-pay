@@ -32,38 +32,47 @@ const Welcome = () => {
                 />
             </Animated.View>
 
-            <View className="flex-1 justify-end pb-24">
-                <Animated.View
-                    entering={FadeInDown.delay(500).duration(1000).springify()}
-                    className="gap-2"
-                >
-                    <Text className="text-3xl font-semibold tracking-[-0.9] text-black dark:text-white">
-                        Pay without the internet!
-                    </Text>
-                    <Text className="text-lg font-medium tracking-[-0.3] leading-tight opacity-60 text-black dark:text-white">
-                        Zypp Pay is the world&apos;s first universal QR-code offline payment system, and is built on Solana.
-                    </Text>
-                </Animated.View>
-            </View>
+            <View className="flex-1 justify-between py-6">
+                <View className="flex-1 justify-end pb-8">
+                    <Animated.View
+                        entering={FadeInDown.delay(500).duration(1000).springify()}
+                        className="gap-2"
+                    >
+                        <Text className="text-3xl font-semibold tracking-[-0.9] text-black dark:text-white">
+                            Pay without the internet!
+                        </Text>
+                        <Text className="text-sm font-medium tracking-[-0.3] leading-tight opacity-60 text-black dark:text-white">
+                            Zypp Pay is the world&apos;s first universal QR-code offline payment system, and is built on Solana.
+                        </Text>
+                    </Animated.View>
+                </View>
 
-            <Animated.View
-                entering={FadeInUp.delay(800).duration(1000).springify()}
-                className='absolute bottom-10 left-6 right-6'
-            >
-                <TouchableOpacity
-                    activeOpacity={0.9}
-                    className={cn(
-                        'flex flex-row gap-1 bg-black dark:bg-white rounded-[18px] h-14 items-center justify-center shadow-2xl',
-                    )}
-                    onPress={() => router.push("/(auth)/create-account")}
+                <Animated.View
+                    entering={FadeInUp.delay(800).duration(1000).springify()}
+                    className='gap-3'
                 >
-                    <Text className='text-lg text-white dark:text-black font-semibold tracking-tight'>Get Started</Text>
+                    <TouchableOpacity
+                        activeOpacity={0.9}
+                        className={cn(
+                            'flex flex-row gap-1 bg-black dark:bg-white rounded-[18px] h-14 items-center justify-center shadow-2xl',
+                        )}
+                        onPress={() => router.push("/(auth)/create-account")}
+                    >
+                        <Text className='text-lg text-white dark:text-black font-semibold tracking-tight'>Get Started</Text>
                         <Image
                             source={require('@/assets/icons/arrow-up-right-rounded.png')}
                             style={{ width: 26, height: 26, tintColor: isDark ? 'black' : 'white' }}
                         />
-                </TouchableOpacity>
-            </Animated.View>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                        activeOpacity={0.7}
+                        className='h-12 items-center justify-center'
+                        onPress={() => router.push("/(auth)/recover-account")}
+                    >
+                        <Text className='text-base font-medium opacity-50 text-black dark:text-white'>Recover existing wallet</Text>
+                    </TouchableOpacity>
+                </Animated.View>
+            </View>
         </SafeAreaView>
     )
 }

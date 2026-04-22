@@ -361,6 +361,51 @@ export const createAccount = async (username: string, pin: string): Promise<User
     return userData;
 };
 
+export const recoverAccount = async (secretKeyBytes: Uint8Array, pin: string): Promise<User> => {
+    const { Keypair } = await import('@solana/web3.js');
+    const keypair = Keypair.fromSecretKey(secretKeyBytes);
+    const publicKey = keypair.publicKey.toBase58();
+
+    // Look up existing profile from Supabase
+    const { data, error } = await supabase.from('users').select('*').eq('id', publicKey).single();
+    if (error || !data) throw new Error('No account found for this wallet');
+
+    // Restore secret key and PIN to secure storage
+    await SecureStore.setItemAsync(USER_SECRET_KEY, JSON.stringify(Array.from(secretKeyBytes)));
+    const pinHash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, pin);
+    await SecureStore.setItemAsync(USER_PIN_KEY, pinHash);
+
+    const userData: User = {
+        id: data.id,
+        username: data.username,
+        zyppId: data.zypp_id,
+        profilePicture: data.profile_picture,
+        confirmedBalance: data.confirmed_balance ?? 0,
+        usdcBalance: data.usdc_balance ?? 0,
+        usdcInitialized: false,
+        usdcDelegatedAmount: 0,
+        lockedFunds: 0,
+        lockedUsdc: 0,
+        pendingIncoming: 0,
+        pendingUsdc: 0,
+        syncStatus: SyncStatus.SUCCESS,
+        lastNonce: data.last_nonce ?? 0,
+        lastUpdated: Date.now(),
+    };
+
+    // Rebuild local DB row
+    const db = await getDB();
+    await db.runAsync(`DELETE FROM users`);
+    await db.runAsync(
+        `INSERT INTO users (id, username, zypp_id, profile_picture, confirmed_balance, usdc_balance, usdc_initialized, usdc_delegated_amount, locked_funds, locked_usdc, pending_incoming, pending_usdc, sync_status, last_nonce, last_updated)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [userData.id, userData.username, userData.zyppId, userData.profilePicture || null, userData.confirmedBalance, userData.usdcBalance, 0, 0, 0, 0, 0, 0, userData.syncStatus, userData.lastNonce, userData.lastUpdated]
+    );
+
+    await updateLocalState({ onboardingComplete: true, isAuth: true });
+    return userData;
+};
+
 export const isUsernameAvailable = async (username: string): Promise<boolean> => {
     console.log(`[UserBackend] Checking availability for username: ${username}`);
     const { data, error } = await supabase

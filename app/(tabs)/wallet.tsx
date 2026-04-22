@@ -410,7 +410,7 @@ const Wallet = () => {
               className="items-center justify-center py-12"
             >
               <Image
-                src={require("@/assets/images/empty-2.png")}
+                source={require("@/assets/images/empty-2.png")}
                 className='w-48 h-48'
               />
               <Text className="text-lg font-semibold opacity-30">Zypp a user some usdc</Text>

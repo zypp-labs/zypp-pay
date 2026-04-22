@@ -8,7 +8,7 @@
     "scheme": "zypp-pay",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-        "splash": {
+    "splash": {
       "image": "./assets/icons/splash-icon-dark.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff",
@@ -20,6 +20,13 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLSchemes": [
+              "$(EXPO_PUBLIC_GOOGLE_CLIENT_ID_IOS_REVERSED)"
+            ]
+          }
+        ],
         "NSPhotoLibraryUsageDescription": "This app needs access to your photo library to select and save images.",
         "NSPhotoLibraryAddUsageDescription": "This app needs permission to save photos to your photo library.",
         "NSCameraUsageDescription": "This app needs access to your camera to scan QR codes.",
@@ -31,17 +38,17 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "bundleIdentifier": "com.zypplabs.pay",
-       "icon": {
+      "icon": {
         "dark": "./assets/icons/ios-dark.png",
         "light": "./assets/icons/ios-light.png",
         "tinted": "./assets/icons/ios-tinted.png"
-       }
+      }
     },
     "android": {
       "package": "com.zypplabs.pay",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#5B21B6"
+        "backgroundColor": "#00FF99"
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
@@ -93,7 +100,8 @@
         }
       ],
       "expo-av",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
