@@ -43,10 +43,11 @@ export default function RootLayout() {
         await initDB();
         setDbLoaded(true);
 
-        // 2. Start Sync Engine
-        await syncEngine.start();
+        // 2. Start Sync Engine (non-blocking — don't let it prevent app from loading)
+        syncEngine.start().catch(err => console.warn('[Layout] SyncEngine start failed:', err));
       } catch (error) {
         console.error("Initialization error:", error);
+        setDbLoaded(true); // still unblock the app
       }
     }
 
