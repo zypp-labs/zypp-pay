@@ -41,7 +41,7 @@ const Welcome = () => {
                         <Text className="text-3xl font-semibold tracking-[-0.9] text-black dark:text-white">
                             Pay without the internet!
                         </Text>
-                        <Text className="text-sm font-medium tracking-[-0.3] leading-tight opacity-60 text-black dark:text-white">
+                        <Text className="text-md font-medium tracking-[-0.3] leading-tight opacity-60 text-black dark:text-white">
                             Zypp Pay is the world&apos;s first universal QR-code offline payment system, and is built on Solana.
                         </Text>
                     </Animated.View>
