@@ -1,5 +1,5 @@
 {
-  "name": "zypp-pay",
+  "name": "Zypp Pay",
   "main": "entrypoint.js",
   "version": "0.1.0",
   "description": "Pay without the internet",
