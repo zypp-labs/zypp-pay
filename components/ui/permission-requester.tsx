@@ -4,7 +4,7 @@ import * as Location from "expo-location";
 import * as MediaLibrary from "expo-media-library";
 import * as Contacts from "expo-contacts";
 import * as Notifications from "expo-notifications";
-import { getCameraPermissionsAsync, requestCameraPermissionsAsync } from "expo-camera";
+import { Camera } from "expo-camera";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./dialog";
 import { Button } from "./button";
 import { Text } from "./text";
@@ -87,7 +87,7 @@ function normalizePermissionStatus(status?: string): PermissionState {
 async function getPermissionStatus(permission: PermissionType) {
   switch (permission) {
     case "camera":
-      return getCameraPermissionsAsync();
+      return Camera.getCameraPermissionsAsync();
     case "location":
       return Location.getBackgroundPermissionsAsync();
     case "locationForeground":
@@ -104,7 +104,7 @@ async function getPermissionStatus(permission: PermissionType) {
 async function requestPermissionStatus(permission: PermissionType) {
   switch (permission) {
     case "camera":
-      return requestCameraPermissionsAsync();
+      return Camera.requestCameraPermissionsAsync();
     case "location":
       return Location.requestBackgroundPermissionsAsync();
     case "locationForeground":
