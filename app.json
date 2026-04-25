@@ -89,7 +89,6 @@
         }
       ],
       "react-native-ble-plx",
-      "react-native-nfc-manager",
       "expo-secure-store",
       "expo-sqlite",
       [
