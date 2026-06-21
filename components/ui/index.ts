@@ -21,6 +21,7 @@ export * from "./text";
 export * from "./theme";
 export * from "./view";
 export { default as PinInput } from "./pin-input";
+export { default as ZyppQR } from "./zypp-qr";
 
 export { cn } from "./utils/cn";
 export { useColorScheme } from "./utils/use-color-scheme";

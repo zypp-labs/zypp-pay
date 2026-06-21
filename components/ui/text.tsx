@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Text as RNText, type TextProps as RNTextProps } from "react-native";
+import { Text as RNText, type TextProps as RNTextProps, Platform } from "react-native";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "./utils/cn";
 import { TextClassContext } from "./utils/text-context";
@@ -39,16 +39,17 @@ const Text = React.forwardRef<React.ElementRef<typeof RNText>, TextProps>(
         ref={ref}
         {...props}
         style={{
-          fontFamily: className?.includes("font-bold")
-            ? "bold"
-            : className?.includes("font-avatar")
+          fontFamily: className?.includes("font-avatar")
             ? "avatar"
+            : Platform.OS === 'ios'
+            ? 'ui-rounded'
+            : className?.includes("font-bold")
+            ? "bold"
             : className?.includes("font-semibold")
             ? "semibold"
             : className?.includes("font-medium")
             ? "medium"
-            : "regular",
-            
+            : undefined
         }}
       />
     );

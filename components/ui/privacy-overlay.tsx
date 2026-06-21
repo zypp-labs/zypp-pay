@@ -31,7 +31,7 @@ export const PrivacyOverlay = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const isLocked = user && !localState?.isAuth;
-  const isBackgrounded = appState.match(/inactive|background/);
+  const isBackgrounded = appState === 'background';
   const showOverlay = isLocked || isBackgrounded;
 
   const handleBiometricUnlock = async () => {

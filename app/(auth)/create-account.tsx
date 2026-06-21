@@ -2,14 +2,14 @@ import * as userBackend from '@/backend/user'
 import { EyeIcon, EyeOffIcon, SafeAreaView, Text, useColorScheme } from '@/components/ui'
 import { KeyboardAvoidingView } from '@/components/ui/keyboard-avoiding-view'
 import { PermissionRequester } from '@/components/ui/permission-requester'
-import PinInput from '@/components/ui/pin-input'
+import PinInput, { PinInputRef } from '@/components/ui/pin-input'
 import { cn } from '@/components/ui/utils/cn'
 import { useGoogleBackup } from '@/hooks/useGoogleBackup'
 import { useUserStore } from '@/store/useUserStore'
 import { router } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { CameraIcon } from 'lucide-react-native'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Modal, TextInput, TouchableOpacity, View } from 'react-native'
 import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut, Layout, ZoomIn } from 'react-native-reanimated'
 
@@ -26,8 +26,16 @@ const CreateAccount = () => {
     const [isLoading, setIsLoading] = useState(false);
     const [showSkipModal, setShowSkipModal] = useState(false);
     const { setUser, toggleBiometrics } = useUserStore();
+    const pinRef = useRef<PinInputRef>(null);
 
     const { ready: googleReady, backup: googleBackup } = useGoogleBackup();
+
+    useEffect(() => {
+        if (currentStep === 2) {
+            const t = setTimeout(() => pinRef.current?.focus(), 600);
+            return () => clearTimeout(t);
+        }
+    }, [currentStep]);
 
     useEffect(() => {
         const checkBiometrics = async () => {
@@ -204,10 +212,10 @@ const CreateAccount = () => {
                                     </View>
                                     <Animated.View entering={ZoomIn.delay(200).springify()}>
                                         <PinInput
+                                            ref={pinRef}
                                             length={4}
                                             value={pin}
                                             onChange={(v) => setPin(v)}
-                                            autoFocus
                                             secure={!showPin}
                                         />
                                     </Animated.View>

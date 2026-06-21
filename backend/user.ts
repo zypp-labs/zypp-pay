@@ -1,4 +1,4 @@
-import { Keypair, Connection, PublicKey, LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { Keypair, Connection, PublicKey, LAMPORTS_PER_SOL, Transaction } from '@solana/web3.js';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -9,14 +9,47 @@ import nacl from 'tweetnacl';
 import { Buffer } from 'buffer';
 import { buildIntentMetadata, signableMessageForIntentId } from './intent-security';
 
+import { getAccount, getAssociatedTokenAddress, createAssociatedTokenAccountIdempotentInstruction, createApproveInstruction } from '@solana/spl-token';
+
+import NetInfo from '@react-native-community/netinfo';
 const USER_SECRET_KEY = 'zypp_user_secret_key';
 const USER_PIN_KEY = 'zypp_user_pin';
 const USER_LOCAL_STATE_KEY = 'zypp_user_local_state';
 
-import { getAccount, getAssociatedTokenAddress, createAssociatedTokenAccountInstruction, createApproveInstruction } from '@solana/spl-token';
-import { Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
 
-import NetInfo from '@react-native-community/netinfo';
+/**
+ * sendAndConfirmTransaction replacement that polls getSignatureStatuses
+ * instead of using signatureSubscribe (not supported on Alchemy devnet).
+ */
+async function sendAndConfirmViaPoll(
+    connection: Connection,
+    transaction: Transaction,
+    signers: import('@solana/web3.js').Signer[],
+    timeoutMs = 60_000,
+): Promise<string> {
+    const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
+    transaction.recentBlockhash = blockhash;
+    transaction.lastValidBlockHeight = lastValidBlockHeight;
+    transaction.feePayer = signers[0].publicKey;
+    transaction.sign(...signers);
+
+    const raw = transaction.serialize();
+    const signature = await connection.sendRawTransaction(raw, { skipPreflight: false });
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const statuses = await connection.getSignatureStatuses([signature]);
+        const status = statuses.value[0];
+        if (status) {
+            if (status.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)}`);
+            if (status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized') {
+                return signature;
+            }
+        }
+        await new Promise(r => setTimeout(r, 1500));
+    }
+    throw new Error(`Transaction ${signature} not confirmed within ${timeoutMs}ms`);
+}
 
 const RELAYER_URL = process.env.EXPO_PUBLIC_RELAYER_URL;
 if (!RELAYER_URL) {
@@ -66,7 +99,7 @@ export const delegateUSDCAuthority = async (pin?: string, amount: number = 1000)
     );
 
     const transaction = new Transaction().add(instruction);
-    const signature = await sendAndConfirmTransaction(connection, transaction, [userKeypair]);
+    const signature = await sendAndConfirmViaPoll(connection, transaction, [userKeypair]);
 
     console.log(`[UserBackend] USDC delegation complete! Signature: ${signature}`);
     return signature;
@@ -78,17 +111,58 @@ export const delegateUSDCAuthority = async (pin?: string, amount: number = 1000)
 export const executeOnChainUSDCInit = async (keypair: Keypair): Promise<string> => {
     const connection = new Connection(SOLANA_RPC_URL, 'confirmed');
     const usdcMint = new PublicKey(USDC_MINT_ADDRESS);
-    const associatedTokenAddress = await getAssociatedTokenAddress(usdcMint, keypair.publicKey);
 
-    const instruction = createAssociatedTokenAccountInstruction(
+    // Diagnostic: log all relevant addresses
+    console.log('[USDC Init] wallet pubkey:', keypair.publicKey.toBase58());
+    console.log('[USDC Init] USDC mint:', usdcMint.toBase58());
+
+    // Check the wallet's on-chain state
+    const walletInfo = await connection.getAccountInfo(keypair.publicKey);
+    console.log('[USDC Init] wallet on-chain owner:', walletInfo?.owner.toBase58() ?? 'NOT_FOUND (no lamports)');
+    console.log('[USDC Init] wallet lamports:', walletInfo?.lamports ?? 0);
+
+    // Check the mint account
+    const mintInfo = await connection.getAccountInfo(usdcMint);
+    if (!mintInfo) throw new Error('USDC mint not found on chain — check EXPO_PUBLIC_USDC_MINT_ADDRESS');
+    console.log('[USDC Init] mint owner (token program):', mintInfo.owner.toBase58());
+
+    const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } = await import('@solana/spl-token');
+
+    // Use the token program that actually owns the mint
+    const tokenProgramId =
+        mintInfo.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
+
+    console.log('[USDC Init] using token program:', tokenProgramId.toBase58());
+
+    const associatedTokenAddress = await getAssociatedTokenAddress(
+        usdcMint,
+        keypair.publicKey,
+        false,
+        tokenProgramId,
+    );
+    console.log('[USDC Init] computed ATA:', associatedTokenAddress.toBase58());
+
+    // Check if the ATA already exists (could happen if a previous attempt partially succeeded
+    // but the local DB wasn't updated — deterministic address means same ATA every time)
+    try {
+        const existingAccount = await getAccount(connection, associatedTokenAddress, 'confirmed', tokenProgramId);
+        console.log('[USDC Init] ATA already exists on-chain, skipping creation. Owner:', existingAccount.owner.toBase58());
+        return 'already_initialized';
+    } catch {
+        // Account doesn't exist — proceed with creation
+    }
+
+    // Use idempotent instruction: succeeds even if account already exists, avoids re-creation errors
+    const instruction = createAssociatedTokenAccountIdempotentInstruction(
         keypair.publicKey,
         associatedTokenAddress,
         keypair.publicKey,
-        usdcMint
+        usdcMint,
+        tokenProgramId,
     );
 
     const transaction = new Transaction().add(instruction);
-    return await sendAndConfirmTransaction(connection, transaction, [keypair]);
+    return await sendAndConfirmViaPoll(connection, transaction, [keypair]);
 };
 
 /**
@@ -170,7 +244,11 @@ export const initializeUSDCAccount = async (pin?: string): Promise<{ status: 'co
         if (user.confirmedBalance > 0.003) {
             console.log('[UserBackend] User has SOL, performing direct on-chain initialization');
             const signature = await executeOnChainUSDCInit(keypair);
-            console.log(`[UserBackend] USDC account created on-chain! Signature: ${signature}`);
+            if (signature === 'already_initialized') {
+                console.log('[UserBackend] ATA already existed on-chain, syncing local state');
+            } else {
+                console.log(`[UserBackend] USDC account created on-chain! Signature: ${signature}`);
+            }
             await refreshUserProfile();
             return { status: 'confirmed', signature };
         } else {

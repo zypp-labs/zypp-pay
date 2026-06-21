@@ -1,8 +1,8 @@
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { View, Image, TouchableOpacity, ScrollView, Share, Alert, Modal, StyleSheet } from 'react-native'
-import React, { useState, useRef, useEffect } from 'react'
+import { View, Text as NativeText, Image, TouchableOpacity, ScrollView, Share, Alert, Modal, StyleSheet } from 'react-native'
+import React, { useState, useEffect, useRef } from 'react'
 import { cn, useColorScheme, Text } from '@/components/ui';
-import { CopyIcon, Share2Icon, RefreshCwIcon, ScanIcon, X } from 'lucide-react-native';
+import { CopyIcon, Share2Icon, CopyCheck, RefreshCwIcon, ScanIcon, X, ChevronLeft, ScanBarcode, ScanLine, Copy, ClipboardCopy } from 'lucide-react-native';
 import Animated, {
   FadeInDown,
   ZoomIn,
@@ -16,20 +16,22 @@ import Animated, {
   interpolate
 } from 'react-native-reanimated';
 import { useUserStore } from '@/store/useUserStore';
-import QRCode from 'react-native-qrcode-svg';
+import ZyppQR from '@/components/ui/zypp-qr';
 import * as Clipboard from 'expo-clipboard';
 import { QRPayloadType, ReceivePayload, TransactionPayload } from '@/types/qr';
 import { Buffer } from 'buffer';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Audio } from 'expo-av';
 import { decompactTransaction, verifyBeforeAccept, acceptIncomingTransaction } from '@/backend/transaction';
+import { router } from 'expo-router';
+import ViewShot, { captureRef } from 'react-native-view-shot';
 
 const Receive = () => {
   const theme = useColorScheme();
   const isDark = theme === 'dark';
   const { user, refreshUser } = useUserStore();
   const [refreshing, setRefreshing] = useState(false);
-  const qrRef = useRef<any>(null);
+  const shareCardRef = useRef<any>(null);
 
   // Scanner state
   const [permission, requestPermission] = useCameraPermissions();
@@ -90,30 +92,17 @@ const Receive = () => {
   const handleCopy = async () => {
     if (user?.id) {
       await Clipboard.setStringAsync(user.id);
-      Alert.alert("Copied", "Public key copied to clipboard!");
+      Alert.alert("Copied", "Wallet address copied to clipboard!");
     }
   };
 
   const handleShare = async () => {
-    if (!qrRef.current) {
-      // Fallback if ref is not ready
-      await Share.share({ message: `Pay me on Zypp: ${qrData}` });
-      return;
-    }
-
     try {
-      // Convert QR to image (base64)
-      qrRef.current.toDataURL(async (data: string) => {
-        // Construct a data URL for the image
-        const base64Data = `data:image/png;base64,${data}`;
-
-        await Share.share({
-          url: base64Data, // Some share sheets support data URLs
-          message: `Pay me on Zypp: ${qrData}`,
-        });
-      });
-    } catch (error) {
-      console.error('[Receive] Share failed:', error);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const uri = await captureRef(shareCardRef, { format: 'png', quality: 1 });
+      await Share.share({ url: uri, message: `Pay me on Zypp Pay` });
+    } catch (e) {
+      console.error('[Share] Failed:', e);
       await Share.share({ message: `Pay me on Zypp: ${qrData}` });
     }
   };
@@ -208,15 +197,59 @@ const Receive = () => {
         }
       </View>
 
+            {/* Header */}
+            <Animated.View
+        entering={FadeInDown.duration(320).springify()}
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 }}
+      >
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <ChevronLeft size={20} color={isDark ? 'white' : 'black'} />
+        </TouchableOpacity>
+        <Text className="text-xl text-center font-semibold tracking-tight">{user?.zyppId || 'guest.zypp'}</Text>
+
+        <TouchableOpacity
+          onPress={() => setShowScanner(true)}
+          style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <ScanLine size={20} color={isDark ? 'white' : 'black'} />
+        </TouchableOpacity>
+      </Animated.View>
+
       <ScrollView
         className="flex-1 px-6"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ alignItems: 'center', justifyContent: 'center', flexGrow: 1 }}
       >
+
+         {/* Username Section */}
+         <Animated.View
+          entering={FadeInDown.delay(200).duration(600).springify()}
+          className="items-center mb-12 px-10"
+        >
+          <TouchableOpacity className="mt-2 bg-[#ecebeb] dark:bg-[#171c17] px-4 py-2 rounded-full flex flex-row items-center justify-center" onPress={handleCopy}>
+            <Text
+              className="text-[13px] font-semibold text-center font-mono opacity-80 text-black dark:text-white/70"
+              numberOfLines={1}
+              ellipsizeMode="middle"
+            >
+              {user?.id
+                ? `${user.id.slice(0, 6)}...${user.id.slice(-5)}`
+                : 'Generating address...'}
+            </Text>
+            <Copy size={14} strokeWidth={2.4} color={isDark ? "#fff" : "#222"} style={{ marginLeft: 8, opacity: 0.85 }} />
+       
+            
+          </TouchableOpacity>
+        </Animated.View>
+   
+
         {/* QR Code Section */}
         <Animated.View
           entering={ZoomIn.duration(800).springify()}
-          className="bg-white p-8 rounded-[48px] shadow-2xl items-center justify-center mb-10"
+          className="bg-white p-5 rounded-[33px] shadow-2xl items-center justify-center mb-10"
           style={{
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 20 },
@@ -226,18 +259,7 @@ const Receive = () => {
           }}
         >
           {qrData ? (
-            <QRCode
-              getRef={(c) => (qrRef.current = c)}
-              value={qrData}
-              size={240}
-              color="black"
-              backgroundColor="white"
-              logo={require('@/assets/images/qr-zypp.png')}
-              logoSize={50}
-              logoBackgroundColor='white'
-              logoMargin={10}
-              logoBorderRadius={5}
-            />
+            <ZyppQR data={qrData} size={260} />
           ) : (
             <View className="w-[240px] h-[240px] items-center justify-center">
               <RefreshCwIcon size={40} color="black" className="opacity-10 animate-spin" />
@@ -245,64 +267,20 @@ const Receive = () => {
           )}
         </Animated.View>
 
-        {/* Username Section */}
-        <Animated.View
-          entering={FadeInDown.delay(200).duration(600).springify()}
-          className="items-center mb-12 px-10"
-        >
-          <Text className="text-3xl text-center font-semibold tracking-tight">{user?.zyppId || 'guest.zypp'}</Text>
-          <View className="mt-2 bg-black/5 dark:bg-white/5 px-4 py-2 rounded-2xl border border-black/5 dark:border-white/5">
-            <Text
-              className="text-[13px] text-center font-mono opacity-80 text-black dark:text-white"
-              numberOfLines={1}
-              ellipsizeMode="middle"
-            >
-              {user?.id || 'Generating address...'}
-            </Text>
-          </View>
-        </Animated.View>
-
-        {/* Action Buttons Section */}
+ 
         <Animated.View
           entering={FadeInUp.delay(400).duration(600).springify()}
           className="flex-row gap-6 items-center"
         >
-          {/* Share Button */}
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={handleShare}
-            className="w-16 h-16 rounded-3xl bg-white dark:bg-[#1A1A1A] items-center justify-center shadow-lg"
-          >
-            <Share2Icon size={24} color={isDark ? "white" : "black"} strokeWidth={2.5} />
-          </TouchableOpacity>
-
-          {/* Copy Button */}
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={handleCopy}
-            className="w-20 h-20 rounded-[28px] bg-black dark:bg-white items-center justify-center shadow-xl"
-          >
-            <CopyIcon size={32} color={isDark ? "black" : "white"} strokeWidth={2.5} />
-          </TouchableOpacity>
-
-          {/* Scan Proof Button */}
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => setShowScanner(true)}
-            className="w-16 h-16 rounded-3xl bg-[#CBFFBC] items-center justify-center shadow-lg"
-          >
-            <ScanIcon size={24} color="#204A14" strokeWidth={2.5} />
-          </TouchableOpacity>
-        </Animated.View>
 
         <TouchableOpacity
-          onPress={handleRefresh}
-          disabled={refreshing}
-          className="mt-12 flex-row items-center gap-2 opacity-40"
-        >
-          <RefreshCwIcon size={16} color={isDark ? "white" : "black"} />
-          <Text className="font-semibold">Refresh Balance</Text>
-        </TouchableOpacity>
+                          onPress={handleShare}
+                          style={{ paddingVertical: 12, paddingHorizontal: 36, borderRadius: 999, backgroundColor: isDark ? 'white' : 'black' }}
+                          className="rounded-full"
+                        >
+                          <NativeText style={{ fontSize: 15, fontWeight: '600', color: isDark ? 'black' : 'white' }}>Share</NativeText>
+                        </TouchableOpacity>
+        </Animated.View>
 
         <View className="h-20" />
       </ScrollView>
@@ -365,7 +343,7 @@ const Receive = () => {
               <View className="absolute bottom-0 left-0 w-12 h-12 border-b-4 border-l-4 border-white/30 rounded-bl-[32px]" />
               <View className="absolute bottom-0 right-0 w-12 h-12 border-b-4 border-r-4 border-white/30 rounded-br-[32px]" />
             </View>
-            <Text className="text-white font-bold text-xl mt-10 text-center px-10">
+            <Text className="text-white/80 font-semibold text-lg tracking-tight mt-10 text-center px-10">
               Scan the Sender&apos;s Proof of Payment QR
             </Text>
           </View>
@@ -388,6 +366,32 @@ const Receive = () => {
           )}
         </View>
       </Modal>
+
+      {/* Off-screen share card — captured by ViewShot */}
+      <View style={{ position: 'absolute', top: 0, left: 0, opacity: 0 }} pointerEvents="none">
+        <ViewShot ref={shareCardRef} options={{ format: 'png', quality: 1 }}>
+          <View style={{ width: 400, height: 530 }}>
+            <Image
+              source={require('@/assets/images/zypp-tag-background.png')}
+              style={{ position: 'absolute', width: 400, height: 530 }}
+              resizeMode="cover"
+            />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60 }}>
+              <NativeText style={{ fontSize: 40, fontWeight: '800', color: '#0A1F05', opacity: 0.83, fontFamily: 'avatar', letterSpacing: -0.5 }}>
+                {user?.zyppId}
+              </NativeText>
+              <NativeText style={{ fontSize: 18, fontWeight: '600', color: '#0A1F05', marginTop: 4, marginBottom: 28 }}>
+                Scan to zypp me USDC!
+              </NativeText>
+              {qrData ? (
+                <View style={{ backgroundColor: 'white', borderRadius: 24, padding: 16 }}>
+                  <ZyppQR data={qrData} size={300} />
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </ViewShot>
+      </View>
     </SafeAreaView>
   )
 }

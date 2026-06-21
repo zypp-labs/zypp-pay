@@ -1,6 +1,6 @@
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { View, Image, TouchableOpacity, ScrollView, Alert, ActivityIndicator, RefreshControl, Modal } from 'react-native'
-import React, { useState, useCallback, useEffect } from 'react'
+import { Text as NativeText, View, Image, TouchableOpacity, ScrollView, Alert, ActivityIndicator, RefreshControl, Modal } from 'react-native'
+import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { cn, useColorScheme, Text } from '@/components/ui';
 import { ChevronRightIcon, LogOutIcon, RefreshCwIcon, WalletIcon } from 'lucide-react-native';
 import { useUserStore } from '@/store/useUserStore';
@@ -8,8 +8,9 @@ import { router, useFocusEffect } from 'expo-router';
 import Animated, { FadeInDown, FadeInRight, ZoomIn, FadeIn, FadeInUp } from 'react-native-reanimated';
 import { getLocalTransactions, retryFailedTransaction } from '@/backend/transaction';
 import { Transaction, TransactionStatus } from '@/types/transaction';
+import { getPaymentStatusLabel } from '@/utils/payment-status-label';
 import NetInfo from '@react-native-community/netinfo';
-import PinInput from '@/components/ui/pin-input';
+import PinInput, { PinInputRef } from '@/components/ui/pin-input';
 
 const Wallet = () => {
   const theme = useColorScheme();
@@ -24,6 +25,7 @@ const Wallet = () => {
   const [showPinInput, setShowPinInput] = useState(false);
   const [pin, setPin] = useState('');
   const [pendingAction, setPendingAction] = useState<'init' | 'delegate' | null>(null);
+  const pinRef = useRef<PinInputRef>(null);
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener(state => {
@@ -33,7 +35,7 @@ const Wallet = () => {
   }, []);
 
   const fetchTransactions = useCallback(async () => {
-    const txs = await getLocalTransactions(10);
+    const txs = await getLocalTransactions(4);
     setLocalTransactions(txs);
   }, []);
 
@@ -42,6 +44,19 @@ const Wallet = () => {
       fetchTransactions();
     }, [fetchTransactions])
   );
+
+  useEffect(() => {
+    const hasPending = localTransactions.some(
+      (tx) =>
+        tx.status === TransactionStatus.SHARED ||
+        tx.status === TransactionStatus.RELAYED ||
+        tx.status === TransactionStatus.PENDING_RECEIVED,
+    );
+    if (!hasPending) return;
+
+    const interval = setInterval(fetchTransactions, 3000);
+    return () => clearInterval(interval);
+  }, [localTransactions, fetchTransactions]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -52,29 +67,27 @@ const Wallet = () => {
     }
   }, [refreshUser, fetchTransactions]);
 
-  const handleSetupUSDC = async () => {
+  const handleSetupUSDC = async (confirmedPin?: string) => {
     setIsLoading(true);
     try {
-      const result = await initializeUSDC(pin);
+      const result = await initializeUSDC(confirmedPin ?? pin);
+      setShowSetupModal(false);
       if (result.status === 'queued') {
-        setShowSetupModal(false);
         Alert.alert("Offline", "You are currently offline. The USDC account setup will be processed automatically when you're back online.");
       } else {
-        setShowSetupModal(false);
         Alert.alert("Success", "USDC account initialized on-chain!");
       }
     } catch (error) {
-      // Don't close the modal on error, just show the alert
       Alert.alert("Error", (error as Error).message);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleDelegate = async () => {
+  const handleDelegate = async (confirmedPin?: string) => {
     setIsLoading(true);
     try {
-      await delegateUSDC(pin);
+      await delegateUSDC(confirmedPin ?? pin);
       setShowDelegateModal(false);
       Alert.alert("Success", "USDC spending authority delegated to Relayer! You can now pay gasless/offline.");
       await refreshUser();
@@ -136,7 +149,7 @@ const Wallet = () => {
 
   return (
     <SafeAreaView className={cn('relative bg-[#F8F8F8] dark:bg-[#0A0A0A] flex-1')} edges={['top']}>
-      <View className='absolute left-0 right-0 top-0 bottom-0'>
+      <View pointerEvents="none" className='absolute left-0 right-0 top-0 bottom-0'>
         {isDark ?
           <Image source={require('@/assets/images/bottom-gradient-dark.png')} className='absolute bottom-0 w-full h-full' resizeMode="cover" /> :
           <Image source={require('@/assets/images/bottom-gradient.png')} className='absolute bottom-0 w-full h-full' resizeMode="cover" />
@@ -233,10 +246,10 @@ const Wallet = () => {
           entering={ZoomIn.delay(400).duration(800).springify()}
           className="items-center mt-10"
         >
-          <Text className="text-lg font-medium opacity-40">Total balance</Text>
+          <Text className="text-lg font-medium opacity-40">Available balance</Text>
           <View className="flex-row items-baseline mt-1">
-            <Text className="text-[56px] font-medium tracking-tighter">${user?.usdcBalance.toFixed(2) || '0.00'}</Text>
-            <Text className="text-xl font-semibold opacity-40 ml-2">USDC</Text>
+            <NativeText style={{fontFamily: 'ui-rounded', fontSize: 68, fontWeight: '700', letterSpacing: -2.5, lineHeight: 76, color: theme === "dark" ? 'white' : 'black'}}>${((user?.usdcBalance ?? 0) - (user?.lockedUsdc ?? 0)).toFixed(2)}</NativeText>
+            {/* <Text className="text-xl font-semibold opacity-40 ml-2">USDC</Text> */}
           </View>
 
           {/* Pending/Locked Info */}
@@ -326,13 +339,6 @@ const Wallet = () => {
             </Animated.View>
           )}
 
-          {/* Success Badge (if delegated) */}
-          {user?.usdcInitialized && (user?.usdcDelegatedAmount || 0) > 0 && (
-            <Animated.View entering={FadeInDown.delay(650).springify()} className="mt-4 flex-row items-center gap-2 bg-[#CBFFBC]/20 px-4 py-2 rounded-full border border-[#CBFFBC]/30">
-              <Image source={require('@/assets/icons/verified-rounded.png')} className="w-4 h-4 tint-[#4ADE80]" style={{ tintColor: '#4ADE80' }} />
-              <Text className="text-xs font-bold text-[#4ADE80] uppercase tracking-widest">Gasless Enabled (${user?.usdcDelegatedAmount} limit)</Text>
-            </Animated.View>
-          )}
         </Animated.View>
 
         {/* Transaction History Header */}
@@ -341,7 +347,7 @@ const Wallet = () => {
           className="flex-row items-center justify-between mt-10 mb-6"
         >
           <Text className="text-xl font-semibold">Transaction History</Text>
-          <TouchableOpacity className="flex-row items-center gap-1">
+          <TouchableOpacity className="flex-row items-center gap-1" onPress={() => router.push('/transactions')}>
             <Text className="text-[#4ADE80] font-semibold">See all</Text>
             <ChevronRightIcon size={18} color="#4ADE80" />
           </TouchableOpacity>
@@ -357,6 +363,8 @@ const Wallet = () => {
               >
                 <TouchableOpacity
                   className="flex-row items-center justify-between p-4 rounded-[24px] bg-[#ffffff6d] dark:bg-[#0000005e]"
+                  onPress={() => router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })}
+                  activeOpacity={0.75}
                 >
                   <View className="flex-row items-center gap-3">
                     {isDark ? (
@@ -375,7 +383,9 @@ const Wallet = () => {
                     <View>
                       <Text className="text-base font-semibold">
                         {tx.direction === 'sent' ? 'Transfer to ' : 'Deposit from '}
-                        {tx.direction === 'sent' ? tx.receiver : (tx.sender || 'Unknown')}
+                        {tx.direction === 'sent'
+                          ? (tx.metadata?.receiverZyppId ?? `${tx.receiver?.slice(0, 6)}...${tx.receiver?.slice(-4)}`)
+                          : (tx.metadata?.senderZyppId ?? `${tx.sender?.slice(0, 6)}...${tx.sender?.slice(-4)}`)}
                       </Text>
                       <Text className="text-sm opacity-40 font-medium">{formatDate(tx.timestamp)}</Text>
                     </View>
@@ -389,7 +399,7 @@ const Wallet = () => {
                         "text-[12px] font-semibold mt-0.5 uppercase",
                         tx.status === TransactionStatus.CONFIRMED ? "text-[#21fe72]" :
                           tx.status === TransactionStatus.FAILED ? "text-red-500" : "text-[#ffd149]"
-                      )}>{tx.status}</Text>
+                      )}>{getPaymentStatusLabel(tx.status)}</Text>
                       {tx.status === TransactionStatus.FAILED && (
                         <TouchableOpacity
                           onPress={() => handleRetryTransaction(tx.id)}
@@ -530,19 +540,25 @@ const Wallet = () => {
         animationType="fade"
         onRequestClose={() => setShowDelegateModal(false)}
       >
-        <View className="flex-1 items-center justify-center bg-black/60 px-6">
-          <View className="w-full bg-white dark:bg-[#1A1A1A] rounded-[32px] p-8 items-center">
-            <View className="w-16 h-16 rounded-full bg-[#7CBB6B]/20 items-center justify-center mb-6">
-              <Image source={require('@/assets/icons/verified-rounded.png')} className="w-8 h-8 tint-[#7CBB6B]" style={{ tintColor: '#7CBB6B' }} />
+        <View className="flex-1 items-center justify-center bg-black/70 px-5">
+          <Animated.View
+            entering={FadeInUp.duration(300).springify()}
+            className="w-full bg-white dark:bg-[#141414] rounded-[32px] px-6 pt-8 pb-7"
+          >
+            <View className="w-16 h-16 rounded-full bg-[#CBFFBC]/20 items-center justify-center mb-6">
+              <Image
+                source={require('@/assets/icons/verified-rounded.png')}
+                className="w-8 h-8"
+                style={{ tintColor: '#4ADE80' }}
+              />
             </View>
-            <Text className="text-2xl font-bold text-center mb-2">Activate Gasless</Text>
-            <Text className="text-base text-center opacity-60 mb-8">
-              This will delegate authority to the Zypp Relayer to move up to $1,000 USDC on your behalf. This enables:
-              {"\n"}• Gasless payments (No SOL needed)
-              {"\n"}• Offline-first UX (Pay anywhere)
+
+            <Text className="text-[22px] font-bold tracking-tight mb-2">Activate Gasless</Text>
+            <Text className="text-sm font-medium leading-[22px] opacity-50 mb-7">
+              Authorizes the Zypp Relayer to submit your payments on-chain and cover SOL gas fees on your behalf — up to $1,000 USDC.
             </Text>
 
-            <View className="w-full gap-3">
+            <View className="gap-3">
               <TouchableOpacity
                 onPress={() => {
                   setShowDelegateModal(false);
@@ -550,19 +566,21 @@ const Wallet = () => {
                   setShowPinInput(true);
                 }}
                 disabled={isLoading}
-                className="h-14 rounded-3xl bg-[#7CBB6B] items-center justify-center"
+                activeOpacity={0.85}
+                className="h-14 rounded-[18px] bg-[#CBFFBC] items-center justify-center"
               >
-                {isLoading ? <ActivityIndicator color="black" /> : <Text className="text-lg font-semibold text-black">Authorize Relayer</Text>}
+                <Text className="text-base font-semibold text-black">Authorize Relayer</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => setShowDelegateModal(false)}
                 disabled={isLoading}
-                className="h-14 rounded-3xl bg-black/5 dark:bg-white/5 items-center justify-center"
+                activeOpacity={0.7}
+                className="h-14 rounded-[18px] bg-black/5 dark:bg-white/5 items-center justify-center"
               >
-                <Text className="text-lg font-semibold opacity-60">Cancel</Text>
+                <Text className="text-base font-semibold opacity-40">Maybe Later</Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </Animated.View>
         </View>
       </Modal>
 
@@ -572,6 +590,7 @@ const Wallet = () => {
         transparent={true}
         animationType="fade"
         onRequestClose={() => setShowPinInput(false)}
+        onShow={() => pinRef.current?.focus()}
       >
         <View className="flex-1 items-center justify-center bg-black/60 px-6">
           <View className="w-full bg-white dark:bg-[#1A1A1A] rounded-[32px] p-8 items-center">
@@ -580,42 +599,56 @@ const Wallet = () => {
               Please enter your PIN to authorize this action.
             </Text>
 
-            <PinInput
-              length={4}
-              value={pin}
-              onChange={(v) => setPin(v)}
-              autoFocus
-              secure={true}
-            />
+            {isLoading ? (
+              <View className="items-center justify-center py-12 gap-4">
+                <ActivityIndicator size="large" color={isDark ? '#CBFFBC' : '#000'} />
+                <Text className="text-base font-semibold opacity-50">
+                  {pendingAction === 'init' ? 'Setting up USDC account…' : 'Authorizing relayer…'}
+                </Text>
+              </View>
+            ) : (
+              <>
+                <PinInput
+                  ref={pinRef}
+                  length={4}
+                  value={pin}
+                  onChange={(v) => setPin(v)}
+                  onComplete={async (v) => {
+                    if (pendingAction === 'init') await handleSetupUSDC(v);
+                    else if (pendingAction === 'delegate') await handleDelegate(v);
+                    setShowPinInput(false);
+                    setPendingAction(null);
+                    setPin('');
+                  }}
+                  secure={true}
+                />
 
-            <View className="w-full gap-3 mt-8">
-              <TouchableOpacity
-                onPress={async () => {
-                  setShowPinInput(false);
-                  if (pendingAction === 'init') {
-                    await handleSetupUSDC();
-                  } else if (pendingAction === 'delegate') {
-                    await handleDelegate();
-                  }
-                  setPendingAction(null);
-                }}
-                disabled={isLoading || pin.length < 4}
-                className="h-14 rounded-3xl bg-[#CBFFBC] items-center justify-center"
-              >
-                {isLoading ? <ActivityIndicator color="black" /> : <Text className="text-lg font-bold text-black">Confirm</Text>}
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowPinInput(false);
-                  setPendingAction(null);
-                  setPin('');
-                }}
-                disabled={isLoading}
-                className="h-14 rounded-3xl bg-black/5 dark:bg-white/5 items-center justify-center"
-              >
-                <Text className="text-lg font-semibold opacity-60">Cancel</Text>
-              </TouchableOpacity>
-            </View>
+                <View className="w-full gap-3 mt-8">
+                  <TouchableOpacity
+                    onPress={async () => {
+                      if (pendingAction === 'init') await handleSetupUSDC(pin);
+                      else if (pendingAction === 'delegate') await handleDelegate(pin);
+                      setShowPinInput(false);
+                      setPendingAction(null);
+                      setPin('');
+                    }}
+                    className="h-14 rounded-3xl bg-[#CBFFBC] items-center justify-center"
+                  >
+                    <Text className="text-lg font-bold text-black">Confirm</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowPinInput(false);
+                      setPendingAction(null);
+                      setPin('');
+                    }}
+                    className="h-14 rounded-3xl bg-black/5 dark:bg-white/5 items-center justify-center"
+                  >
+                    <Text className="text-lg font-semibold opacity-60">Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
         </View>
       </Modal>

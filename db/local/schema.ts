@@ -2,8 +2,11 @@ import * as SQLite from 'expo-sqlite';
 
 const DB_NAME = 'zypp_pay.db';
 
+let _db: SQLite.SQLiteDatabase | null = null;
+
 export const initDB = async () => {
   const db = await SQLite.openDatabaseAsync(DB_NAME);
+  _db = db;
 
   // Migration: Add USDC columns if they don't exist
   // We use individual try-catch or PRAGMA checks because SQLite doesn't support "ADD COLUMN IF NOT EXISTS"
@@ -116,5 +119,6 @@ export const initDB = async () => {
 };
 
 export const getDB = async () => {
-  return await SQLite.openDatabaseAsync(DB_NAME);
+  if (!_db) throw new Error('[DB] Database not initialized. Call initDB() first.');
+  return _db;
 };
