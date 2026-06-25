@@ -36,9 +36,9 @@ const ZyppQR = memo(({ data, size = 240 }: ZyppQRProps) => {
       pieceCornerType="rounded"
       pieceBorderRadius={2.9}
       color="#000000"
-      {...({ errorCorrectionLevel: 'H' } as any)}
-      outerEyesOptions={{ borderRadius: 13 }}
-      innerEyesOptions={{ borderRadius: 3 }}
+      {...({ errorCorrectionLevel: 'A' } as any)}
+      outerEyesOptions={{ borderRadius: 16 }}
+      innerEyesOptions={{ borderRadius: 6 }}
       logo={{
         href: require('@/assets/images/qr-zypp.png'),
         padding: 6,

@@ -419,6 +419,29 @@ class SyncEngine {
           ],
         );
       }
+      // Recover any PENDING_RECEIVED transactions that never got queued (receiver side)
+      const unqueuedPendingReceived = await db.getAllAsync<any>(
+        `SELECT t.* FROM transactions t
+         LEFT JOIN sync_queue sq ON sq.id = t.id AND sq.type = 'TRANSACTION'
+         WHERE t.status = ? AND sq.id IS NULL`,
+        [TransactionStatus.PENDING_RECEIVED],
+      );
+      for (const tx of unqueuedPendingReceived) {
+        console.log(
+          `[SyncEngine] Re-queuing unsynced PENDING_RECEIVED transaction ${tx.id}`,
+        );
+        await db.runAsync(
+          `INSERT OR REPLACE INTO sync_queue (id, type, status, retry_count, priority, data) VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            tx.id,
+            SyncEntityType.TRANSACTION,
+            SyncStatus.PENDING,
+            0,
+            1,
+            JSON.stringify(tx),
+          ],
+        );
+      }
       // Get all pending or failed items from the queue
       const items = await db.getAllAsync<any>(
         `SELECT * FROM sync_queue WHERE status IN (?, ?) ORDER BY last_attempt ASC LIMIT 10`,

@@ -11,7 +11,7 @@ import { Transaction, TransactionStatus } from '@/types/transaction'
 import { getPaymentStatusLabel } from '@/utils/payment-status-label'
 import { QRPayloadType, TransactionPayload } from '@/types/qr'
 import { Buffer } from 'buffer'
-import ZyppQR from '@/components/ui/zypp-qr'
+import QRCode from 'react-native-qrcode-svg'
 
 const formatDate = (ts: number) => {
   const d = new Date(ts)
@@ -150,7 +150,17 @@ export default function TransactionDetailPage() {
                 activeOpacity={0.85}
                 style={{ backgroundColor: 'white', padding: 12, borderRadius: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 12 }}
               >
-                <ZyppQR data={qrData} size={180} />
+                <QRCode
+                  value={qrData}
+                  size={180}
+                  color="black"
+                  backgroundColor="white"
+                  logo={require('@/assets/images/qr-zypp.png')}
+                  logoSize={23}
+                  logoBackgroundColor="white"
+                  logoMargin={3}
+                  logoBorderRadius={2}
+                />
 
               </TouchableOpacity>
             ) : (
@@ -246,7 +256,17 @@ export default function TransactionDetailPage() {
           <Animated.View entering={ZoomIn.duration(180)}>
             <View style={{ backgroundColor: 'white', padding: 16, borderRadius: 28, shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.5, shadowRadius: 24 }}>
               {qrData && (
-                <ZyppQR data={qrData} size={Dimensions.get('window').width - 96} />
+                <QRCode
+                  value={qrData}
+                  size={Dimensions.get('window').width - 96}
+                  color="black"
+                  backgroundColor="white"
+                  logo={require('@/assets/images/qr-zypp.png')}
+                  logoSize={35}
+                  logoBackgroundColor="white"
+                  logoMargin={5}
+                  logoBorderRadius={0}
+                />
               )}
             </View>
           </Animated.View>

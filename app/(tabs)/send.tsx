@@ -23,13 +23,14 @@ import { useUserStore } from '@/store/useUserStore';
 import { createTransaction, signAndLockTransaction, markAsShared, compactTransaction, getTransactionDetails } from '@/backend/transaction';
 import { QRPayloadType, ReceivePayload, TransactionPayload } from '@/types/qr';
 import { Buffer } from 'buffer';
-import ZyppQR from '@/components/ui/zypp-qr';
+import QRCode from 'react-native-qrcode-svg';
 import { Transaction, TransactionStatus } from '@/types/transaction';
 import { SwipeToPay } from '@/components/ui/swipe-to-pay';
 import PinInput from '@/components/ui/pin-input';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { getPaymentStatusLabel } from '@/utils/payment-status-label';
 import { Copy, Lock, Maximize2, Minimize2 } from 'lucide-react-native';
+import QRCodeStyled from 'react-native-qrcode-styled';
 
 const Send = () => {
 
@@ -474,7 +475,34 @@ const Send = () => {
                           style={{ backgroundColor: 'white', padding: 12, borderRadius: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 12 }}
                         >
                           {signedQRData && (
-                            <ZyppQR data={signedQRData} size={270} />
+                            // <QRCodeStyled
+                            // data={signedQRData}
+                            // size={320}
+                            // pieceScale={0.9}
+                            // pieceCornerType="rounded"
+                            // pieceBorderRadius={2.9}
+                            // color="#000000"
+                            // {...({ errorCorrectionLevel: 'A' } as any)}
+                            // outerEyesOptions={{ borderRadius: 2}}
+                            // innerEyesOptions={{ borderRadius: 7 }}
+                            // logo={{
+                            //   href: require('@/assets/images/qr-zypp.png'),
+                            //   padding: 6,
+                            //   scale: 1.3,
+                            // }}
+                            // />
+
+                            <QRCode
+                            value={signedQRData}
+                            size={270}
+                            color="black"
+                            backgroundColor="white"
+                            logo={require('@/assets/images/qr-zypp.png')}
+                            logoSize={30}
+                            logoBackgroundColor='white'
+                            logoMargin={8}
+                            logoBorderRadius={5}
+                          />
                           )}
                         </TouchableOpacity>
                         <NativeText style={{ fontSize: 30, fontWeight: '800', color: '#0A1F05', marginTop: 20, letterSpacing: -1, fontFamily: 'ui-rounded' }}>
@@ -637,7 +665,17 @@ const Send = () => {
                       <Animated.View entering={ZoomIn.duration(180)}>
                         <View style={{ backgroundColor: 'white', padding: 16, borderRadius: 28, shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.5, shadowRadius: 24 }}>
                           {signedQRData && (
-                            <ZyppQR data={signedQRData} size={Dimensions.get('window').width - 96} />
+                            <QRCode
+                              value={signedQRData}
+                              size={Dimensions.get('window').width - 96}
+                              color="black"
+                              backgroundColor="white"
+                              logo={require('@/assets/images/qr-zypp.png')}
+                              logoSize={56}
+                              logoBackgroundColor='white'
+                              logoMargin={10}
+                              logoBorderRadius={6}
+                            />
                           )}
                         </View>
                       </Animated.View>

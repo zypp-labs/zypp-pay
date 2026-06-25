@@ -195,10 +195,10 @@ export const signAndLockTransaction = async (
     // 1. ATOMIC Lock Check & Update
     await db.withTransactionAsync(async () => {
       const user = await db.getFirstAsync<any>(
-        `SELECT confirmed_balance, locked_usdc FROM users WHERE id = ?`,
+        `SELECT usdc_balance, locked_usdc FROM users WHERE id = ?`,
         [signedTx.sender],
       );
-      if (!user || user.confirmed_balance - user.locked_usdc < signedTx.total) {
+      if (!user || user.usdc_balance - user.locked_usdc < signedTx.total) {
         throw new Error("Insufficient balance to lock funds");
       }
 
@@ -273,6 +273,11 @@ export const markAsShared = async (txId: string): Promise<void> => {
  * The "Anti-Replay Wall"
  */
 export const verifyBeforeAccept = async (tx: Transaction): Promise<boolean> => {
+  // 0. Receiver check — only the intended recipient can accept
+  const user = await getUserProfile();
+  if (!user) return false;
+  if (tx.receiver !== user.id) return false;
+
   // 1. Integrity Check: Re-hash and compare ID
   const recomputedId = await hashTransaction(tx);
   if (recomputedId !== tx.id) return false;
@@ -312,7 +317,7 @@ export const dedupeTransaction = async (
 ): Promise<boolean> => {
   const db = await getDB();
   const existing = await db.getFirstAsync<any>(
-    `SELECT id FROM transactions WHERE id = ? OR (sender = ? AND nonce = ?)`,
+    `SELECT id FROM transactions WHERE (id = ? OR (sender = ? AND nonce = ?)) AND direction = 'received'`,
     [txId, sender, nonce],
   );
   return !!existing;
@@ -323,9 +328,11 @@ export const dedupeTransaction = async (
  */
 export const addWitnessSignature = async (
   tx: Transaction,
+  pin?: string,
 ): Promise<Transaction> => {
   const secretKey = await getAuthorizedSecretKey(
     "Witnessing payment propagation",
+    pin,
   );
   const keypair = Keypair.fromSecretKey(secretKey);
 
@@ -350,55 +357,84 @@ export const addWitnessSignature = async (
  */
 export const acceptIncomingTransaction = async (
   tx: Transaction,
+  pin?: string,
 ): Promise<void> => {
   const user = await getUserProfile();
   if (!user) throw new Error("User not found");
 
   // 1. Add Witness Proof
-  const witnessedTx = await addWitnessSignature(tx);
+  const witnessedTx = await addWitnessSignature(tx, pin);
+
+  // 2. For self-payments: the sent record already exists with this id.
+  //    Save received under a derived local id so both appear in history.
+  const db = await getDB();
+  const existingSent = await db.getFirstAsync<any>(
+    `SELECT direction FROM transactions WHERE id = ? AND direction = 'sent'`,
+    [witnessedTx.id],
+  );
+  const localId = existingSent ? `${witnessedTx.id}_rx` : witnessedTx.id;
 
   const receivedTx: Transaction = {
     ...witnessedTx,
+    id: localId,
     status: TransactionStatus.PENDING_RECEIVED,
     direction: "received",
   };
 
-  const db = await getDB();
   await db.withTransactionAsync(async () => {
-    // 2. Update local pending incoming
+    // 3. Update local pending incoming
     await db.runAsync(
       `UPDATE users SET pending_usdc = pending_usdc + ? WHERE id = ?`,
       [receivedTx.amount, user.id],
     );
 
-    // 3. Save locally
+    // 4. Save locally (with localId)
     await saveTransaction(receivedTx);
   });
 
-  // 4. Queue for relay
-  await queueForRelay(receivedTx.id);
+  // 5. Queue for relay — look up by localId but relay with the real tx id
+  await queueForRelay(witnessedTx.id, localId);
+
+  // 5. Local push notification
+  try {
+    const Notifications = await import("expo-notifications");
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status === "granted") {
+      const sender = tx.metadata?.senderZyppId ?? `${tx.sender.slice(0, 6)}...`;
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: "Payment Received",
+          body: `+$${tx.amount.toFixed(2)} USDC from ${sender}`,
+        },
+        trigger: null,
+      });
+    }
+  } catch {
+    // Non-critical — don't fail the acceptance
+  }
 };
 
 /**
  * Sync Queue Integration
  */
-export const queueForRelay = async (txId: string): Promise<void> => {
+export const queueForRelay = async (txId: string, localId?: string): Promise<void> => {
   const db = await getDB();
+  // localId differs from txId for self-payments (stored as `${txId}_rx`)
   const tx = await db.getFirstAsync<any>(
     `SELECT * FROM transactions WHERE id = ?`,
-    [txId],
+    [localId ?? txId],
   );
   if (!tx) return;
 
   await db.runAsync(
     `INSERT OR REPLACE INTO sync_queue (id, type, status, retry_count, priority, data) VALUES (?, ?, ?, ?, ?, ?)`,
     [
-      tx.id,
+      txId, // always the real tx id for relay
       SyncEntityType.TRANSACTION,
       SyncStatus.PENDING,
       0,
       1, // High priority
-      JSON.stringify(tx),
+      JSON.stringify({ ...tx, id: txId }), // ensure relay sees real id
     ],
   );
 

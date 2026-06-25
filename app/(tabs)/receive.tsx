@@ -1,13 +1,14 @@
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { View, Text as NativeText, Image, TouchableOpacity, ScrollView, Share, Alert, Modal, StyleSheet } from 'react-native'
-import React, { useState, useEffect, useRef } from 'react'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { View, Text as NativeText, Image, TouchableOpacity, ScrollView, Share, Alert, Modal, StyleSheet, ActivityIndicator, Keyboard, TouchableWithoutFeedback } from 'react-native'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { cn, useColorScheme, Text } from '@/components/ui';
-import { CopyIcon, Share2Icon, CopyCheck, RefreshCwIcon, ScanIcon, X, ChevronLeft, ScanBarcode, ScanLine, Copy, ClipboardCopy } from 'lucide-react-native';
+import { CopyIcon, Share2Icon, CopyCheck, RefreshCwIcon, ScanIcon, X, ChevronLeft, ScanBarcode, ScanLine, Copy, ClipboardCopy, Lock } from 'lucide-react-native';
 import Animated, {
   FadeInDown,
   ZoomIn,
   FadeInUp,
   FadeIn,
+  FadeOut,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -15,20 +16,26 @@ import Animated, {
   Easing,
   interpolate
 } from 'react-native-reanimated';
+import PinInput from '@/components/ui/pin-input';
+import { Transaction } from '@/types/transaction';
 import { useUserStore } from '@/store/useUserStore';
-import ZyppQR from '@/components/ui/zypp-qr';
+import QRCodeStyled from 'react-native-qrcode-styled';
 import * as Clipboard from 'expo-clipboard';
 import { QRPayloadType, ReceivePayload, TransactionPayload } from '@/types/qr';
 import { Buffer } from 'buffer';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView, Camera, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { Audio } from 'expo-av';
-import { decompactTransaction, verifyBeforeAccept, acceptIncomingTransaction } from '@/backend/transaction';
+import { decompactTransaction, verifyBeforeAccept, acceptIncomingTransaction, compactTransaction } from '@/backend/transaction';
+import ZyppQR from '@/components/ui/zypp-qr';
 import { router } from 'expo-router';
 import ViewShot, { captureRef } from 'react-native-view-shot';
+import QRCode from 'react-native-qrcode-svg';
 
 const Receive = () => {
   const theme = useColorScheme();
   const isDark = theme === 'dark';
+  const insets = useSafeAreaInsets();
   const { user, refreshUser } = useUserStore();
   const [refreshing, setRefreshing] = useState(false);
   const shareCardRef = useRef<any>(null);
@@ -38,6 +45,27 @@ const Receive = () => {
   const [showScanner, setShowScanner] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+
+  // Accept state (shown inside scanner modal)
+  const [pendingTx, setPendingTx] = useState<Transaction | null>(null);
+  const [acceptPin, setAcceptPin] = useState('');
+  const [isAccepting, setIsAccepting] = useState(false);
+  const [showReceipt, setShowReceipt] = useState(false);
+
+  const pendingQrData = useMemo(() => {
+    if (!pendingTx) return null;
+    try {
+      const payload: TransactionPayload = {
+        t: QRPayloadType.TRANSACTION,
+        h: pendingTx.id,
+        tx: compactTransaction(pendingTx),
+        v: 1,
+      };
+      return `zypp.pay/t/${Buffer.from(JSON.stringify(payload)).toString('base64')}`;
+    } catch {
+      return null;
+    }
+  }, [pendingTx]);
 
   // Scanner Animation Values
   const scanLinePos = useSharedValue(0.5);
@@ -72,6 +100,12 @@ const Receive = () => {
 
   // Generate real ReceivePayload
   const [qrData, setQrData] = useState<string>('');
+  const [qrReady, setQrReady] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQrReady(true), 500);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -132,13 +166,37 @@ const Receive = () => {
     }
   };
 
+  const handleUploadFromPhotos = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: 'images',
+        allowsEditing: false,
+        quality: 1,
+      });
+
+      if (result.canceled) return;
+
+      const uri = result.assets[0].uri;
+      const found = await Camera.scanFromURLAsync(uri, ['qr']);
+
+      if (!found || found.length === 0) {
+        Alert.alert('No QR Found', 'Could not detect a Proof of Payment QR code in this image.');
+        return;
+      }
+
+      setTimeout(() => handleBarCodeScanned({ data: found[0].data }), 500);
+    } catch (e) {
+      Alert.alert('Error', (e as Error).message);
+    }
+  };
+
   const handleBarCodeScanned = async ({ data }: { data: string }) => {
     if (scanned) return;
 
     try {
       // 1. Validate Zypp URI format: zypp.pay/t/<base64>
       if (!data.startsWith('zypp.pay/t/')) {
-        console.warn('[Receiver] Invalid QR format (Expected Proof of Payment)');
+        Alert.alert('Invalid QR', 'This is not a Zypp Proof of Payment QR. Ask the sender to open their payment receipt and show you that QR code.');
         return;
       }
 
@@ -157,27 +215,15 @@ const Receive = () => {
 
       // 3. Decompact and Verify
       const tx = await decompactTransaction(payload.tx);
-      tx.id = payload.h; // Ensure ID matches payload hash
+      tx.id = payload.h;
 
       const isValid = await verifyBeforeAccept(tx);
       if (!isValid) {
         throw new Error('Invalid transaction signature or duplicate');
       }
 
-      // 4. Accept and Witness
-      await acceptIncomingTransaction(tx);
-
-      Alert.alert(
-        "Payment Received",
-        `Successfully received ${tx.amount.toFixed(2)} USDC from ${tx.sender.substring(0, 4)}...`,
-        [{
-          text: "Great", onPress: () => {
-            setShowScanner(false);
-            setScanned(false);
-            refreshUser();
-          }
-        }]
-      );
+      // 4. Verified — stay in scanner modal, swap to PIN view
+      setPendingTx(tx);
 
     } catch (error) {
       console.error('[Receiver] Error:', error);
@@ -186,6 +232,30 @@ const Receive = () => {
     } finally {
       setIsVerifying(false);
     }
+  };
+
+  const handleAccept = async (pin: string) => {
+    if (!pendingTx) return;
+    setIsAccepting(true);
+    try {
+      await acceptIncomingTransaction(pendingTx, pin);
+      setShowReceipt(true);
+      refreshUser();
+    } catch (error) {
+      Alert.alert('Failed', (error as Error).message);
+      setAcceptPin('');
+    } finally {
+      setIsAccepting(false);
+    }
+  };
+
+  const resetAcceptModal = () => {
+    setShowScanner(false);
+    setShowReceipt(false);
+    setPendingTx(null);
+    setAcceptPin('');
+    setIsAccepting(false);
+    setScanned(false);
   };
 
   return (
@@ -258,11 +328,26 @@ const Receive = () => {
             elevation: 10,
           }}
         >
-          {qrData ? (
-            <ZyppQR data={qrData} size={260} />
+          {qrReady && qrData ? (
+            <QRCodeStyled
+              data={qrData}
+              size={260}
+              pieceScale={0.8}
+              pieceCornerType="rounded"
+              pieceBorderRadius={2.9}
+              color="#000000"
+              {...({ errorCorrectionLevel: 'A' } as any)}
+              outerEyesOptions={{ borderRadius: 16.5 }}
+              innerEyesOptions={{ borderRadius: 7.5 }}
+              logo={{
+                href: require('@/assets/images/qr-zypp.png'),
+                padding: 6,
+                scale: 1.3,
+              }}
+            />
           ) : (
-            <View className="w-[240px] h-[240px] items-center justify-center">
-              <RefreshCwIcon size={40} color="black" className="opacity-10 animate-spin" />
+            <View style={{ width: 260, height: 260, alignItems: 'center', justifyContent: 'center' }}>
+              <ActivityIndicator size="large" color="rgba(0,0,0,0.35)" />
             </View>
           )}
         </Animated.View>
@@ -290,7 +375,7 @@ const Receive = () => {
         visible={showScanner}
         transparent={true}
         animationType="slide"
-        onRequestClose={() => setShowScanner(false)}
+        onRequestClose={() => { if (!isAccepting) resetAcceptModal(); }}
       >
         <View className="flex-1 bg-black">
           <CameraView
@@ -346,6 +431,15 @@ const Receive = () => {
             <Text className="text-white/80 font-semibold text-lg tracking-tight mt-10 text-center px-10">
               Scan the Sender&apos;s Proof of Payment QR
             </Text>
+
+            <TouchableOpacity
+              onPress={handleUploadFromPhotos}
+              activeOpacity={0.7}
+              style={{ marginTop: 20, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 16 }}
+            >
+              <ClipboardCopy size={16} color="white" />
+              <Text className="text-white font-semibold text-sm">Upload from Photos</Text>
+            </TouchableOpacity>
           </View>
 
           {/* Close Button */}
@@ -363,6 +457,184 @@ const Receive = () => {
                 <Text className="text-black font-bold text-lg">Verifying Proof...</Text>
               </View>
             </View>
+          )}
+
+          {/* Accepting spinner — shown after PIN */}
+          {isAccepting && (
+            <Animated.View
+              entering={FadeIn.duration(220)}
+              style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? '#0A0A0A' : '#F8F8F8' }]}
+            >
+              <ActivityIndicator size="large" color={isDark ? '#C8F0FF' : 'black'} />
+              <NativeText style={{ fontSize: 20, fontWeight: '700', color: isDark ? 'white' : 'black', letterSpacing: -0.4, marginTop: 20 }}>Processing</NativeText>
+              <NativeText style={{ fontSize: 13, color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.4)', fontWeight: '500', marginTop: 6 }}>
+                Accepting payment
+              </NativeText>
+            </Animated.View>
+          )}
+
+          {/* Receipt */}
+          {!isAccepting && showReceipt && pendingTx && (
+            <Animated.View
+              entering={FadeIn.duration(320)}
+              style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? '#0A0A0A' : '#F8F8F8' }]}
+            >
+              <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 88 }}
+                showsVerticalScrollIndicator={false}
+              >
+                <Animated.View
+                  entering={FadeInDown.delay(80).duration(400).springify()}
+                  style={{
+                    borderRadius: 32, overflow: 'hidden',
+                    backgroundColor: isDark ? '#1C1C1C' : '#FFFFFF',
+                    shadowColor: '#000', shadowOffset: { width: 0, height: 8 },
+                    shadowOpacity: isDark ? 0.5 : 0.1, shadowRadius: 24,
+                  }}
+                >
+                  {/* Blue header */}
+                  <View style={{ backgroundColor: '#C8F0FF', alignItems: 'center', paddingTop: 28, paddingBottom: 28, paddingHorizontal: 24 }}>
+                    <NativeText style={{ fontSize: 10, fontWeight: '700', letterSpacing: 1.6, color: 'rgba(5,20,31,0.5)', textTransform: 'uppercase', marginBottom: 20 }}>
+                      Payment Received
+                    </NativeText>
+                    {pendingQrData && (
+                      <View style={{ backgroundColor: 'white', borderRadius: 20, padding: 12 }}>
+                         <QRCode
+                  value={qrData}
+                  size={180}
+                  color="black"
+                  backgroundColor="white"
+                  logo={require('@/assets/images/qr-zypp.png')}
+                  logoSize={23}
+                  logoBackgroundColor="white"
+                  logoMargin={3}
+                  logoBorderRadius={2}
+                />
+                      </View>
+                    )}
+                    <NativeText style={{ fontSize: 30, fontWeight: '800', color: '#051429', marginTop: 20, letterSpacing: -1, fontFamily: 'ui-rounded' }}>
+                      +${pendingTx.amount.toFixed(2)} USDC
+                    </NativeText>
+                    <NativeText style={{ fontSize: 13, color: 'rgba(5,20,31,0.5)', fontWeight: '600', marginTop: 4 }}>
+                      from {pendingTx.metadata?.senderZyppId ?? `${pendingTx.sender.slice(0, 6)}...${pendingTx.sender.slice(-4)}`}
+                    </NativeText>
+                  </View>
+
+                  {/* Status row */}
+                  <View style={{
+                    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
+                    paddingVertical: 11,
+                    backgroundColor: 'rgba(74,222,128,0.08)',
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
+                  }}>
+                    <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#4ADE80' }} />
+                    <NativeText style={{ fontSize: 12, fontWeight: '700', letterSpacing: 0.4, color: '#4ADE80' }}>Accepted</NativeText>
+                  </View>
+
+                  {/* Detail rows */}
+                  <View style={{ paddingHorizontal: 20, paddingVertical: 4 }}>
+                    {[
+                      { label: 'From', value: pendingTx.metadata?.senderZyppId ?? `${pendingTx.sender.slice(0, 6)}...${pendingTx.sender.slice(-4)}` },
+                      { label: 'Amount', value: `$${pendingTx.amount.toFixed(2)} USDC` },
+                      { label: 'Fee', value: '$0.00 · Gasless' },
+                      { label: 'Network', value: 'Solana' },
+                    ].map((row, i, arr) => (
+                      <View
+                        key={row.label}
+                        style={{
+                          flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+                          paddingVertical: 13,
+                          borderBottomWidth: i < arr.length - 1 ? StyleSheet.hairlineWidth : 0,
+                          borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
+                        }}
+                      >
+                        <NativeText style={{ fontSize: 13, color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.38)', fontWeight: '500' }}>
+                          {row.label}
+                        </NativeText>
+                        <NativeText style={{ fontSize: 13, fontWeight: '600', color: row.label === 'Fee' ? '#4ADE80' : (isDark ? 'white' : 'black') }}>
+                          {row.value}
+                        </NativeText>
+                      </View>
+                    ))}
+                  </View>
+                </Animated.View>
+              </ScrollView>
+
+              {/* Done button */}
+              <Animated.View
+                entering={FadeInUp.delay(160).duration(320).springify()}
+                style={{ position: 'absolute', bottom: insets.bottom + 16, left: 16, right: 16 }}
+              >
+                <TouchableOpacity
+                  onPress={resetAcceptModal}
+                  style={{ backgroundColor: isDark ? '#7CBB6B' : 'black', height: 48, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <NativeText style={{ fontSize: 17, fontWeight: '700', color: isDark ? '#204A14' : 'white', fontFamily: 'ui-rounded' }}>Done</NativeText>
+                </TouchableOpacity>
+              </Animated.View>
+            </Animated.View>
+          )}
+
+          {/* PIN entry */}
+          {!isAccepting && !showReceipt && !!pendingTx && (
+            <Animated.View
+              entering={FadeIn.duration(260)}
+              style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? '#0A0A0A' : '#F8F8F8' }]}
+            >
+              <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, alignItems: 'center', paddingTop: insets.top + 100, paddingHorizontal: 32 }}>
+                    <Animated.View
+                      entering={FadeInDown.delay(60).duration(300).springify()}
+                      style={{ width: 63, height: 63, borderRadius: 28, backgroundColor: '#B8E8FF', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Lock size={30} strokeWidth={2.3} color="#05203A" />
+                    </Animated.View>
+
+                    <Animated.View entering={FadeInDown.delay(100).duration(300).springify()} style={{ alignItems: 'center', marginBottom: 6, marginTop: 20 }}>
+                      <NativeText style={{ fontSize: 26, fontWeight: '700', color: isDark ? 'white' : 'black', letterSpacing: -0.6, textAlign: 'center' }}>
+                        Enter your PIN
+                      </NativeText>
+                    </Animated.View>
+
+                    <Animated.View entering={FadeInDown.delay(130).duration(300).springify()} style={{ alignItems: 'center', marginBottom: 48 }}>
+                      <NativeText style={{ fontSize: 14, color: isDark ? 'rgba(255,255,255,0.38)' : 'rgba(0,0,0,0.38)', fontWeight: '500', textAlign: 'center', lineHeight: 21 }}>
+                        +${pendingTx?.amount.toFixed(2)} USDC  ·  {pendingTx?.metadata?.senderZyppId ?? 'Unknown'}
+                      </NativeText>
+                    </Animated.View>
+
+                    <Animated.View entering={FadeInDown.delay(160).duration(300).springify()}>
+                      <PinInput
+                        length={4}
+                        value={acceptPin}
+                        onChange={setAcceptPin}
+                        onComplete={async (pin) => {
+                          setAcceptPin('');
+                          await handleAccept(pin);
+                        }}
+                        secure={true}
+                        autoFocus={true}
+                        hideNumpad={true}
+                      />
+                    </Animated.View>
+                  </View>
+
+                  <Animated.View
+                    entering={FadeIn.delay(220).duration(280)}
+                    style={{ position: 'absolute', bottom: insets.bottom + 32, left: 0, right: 0, alignItems: 'center' }}
+                  >
+                    <TouchableOpacity
+                      onPress={resetAcceptModal}
+                      style={{ paddingVertical: 12, paddingHorizontal: 36, borderRadius: 999, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)' }}
+                    >
+                      <NativeText style={{ fontSize: 15, fontWeight: '600', color: isDark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.7)' }}>Cancel</NativeText>
+                    </TouchableOpacity>
+                  </Animated.View>
+                </View>
+              </TouchableWithoutFeedback>
+            </Animated.View>
           )}
         </View>
       </Modal>
@@ -385,7 +657,22 @@ const Receive = () => {
               </NativeText>
               {qrData ? (
                 <View style={{ backgroundColor: 'white', borderRadius: 24, padding: 16 }}>
-                  <ZyppQR data={qrData} size={300} />
+                  <QRCodeStyled
+                    data={qrData}
+                    size={300}
+                    pieceScale={0.8}
+                    pieceCornerType="rounded"
+                    pieceBorderRadius={2.9}
+                    color="#000000"
+                    {...({ errorCorrectionLevel: 'Q' } as any)}
+                    outerEyesOptions={{ borderRadius: 19.5 }}
+                    innerEyesOptions={{ borderRadius: 8 }}
+                    logo={{
+                      href: require('@/assets/images/qr-zypp.png'),
+                      padding: 6,
+                      scale: 1.3,
+                    }}
+                  />
                 </View>
               ) : null}
             </View>
