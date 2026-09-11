@@ -288,7 +288,7 @@ export const initializeUSDCAccount = async (pin?: string): Promise<{ status: 'co
             };
 
             const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (RELAYER_API_KEY) headers['x-relayer-api-key'] = RELAYER_API_KEY;
+            if (RELAYER_API_KEY) headers['x-api-key'] = RELAYER_API_KEY;
 
             const response = await fetch(`${RELAYER_URL}/v1/intents`, {
                 method: 'POST',

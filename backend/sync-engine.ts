@@ -195,7 +195,7 @@ class SyncEngine {
           );
 
           const headers: Record<string, string> = {};
-          if (RELAYER_API_KEY) headers["x-relayer-api-key"] = RELAYER_API_KEY;
+          if (RELAYER_API_KEY) headers["x-api-key"] = RELAYER_API_KEY;
 
           const response = await fetch(
             `${RELAYER_URL}/v1/transactions/${tx.relayer_job_id}`,
@@ -478,7 +478,7 @@ class SyncEngine {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (RELAYER_API_KEY) headers["x-relayer-api-key"] = RELAYER_API_KEY;
+    if (RELAYER_API_KEY) headers["x-api-key"] = RELAYER_API_KEY;
 
     for (const item of items) {
       performanceTracker.recordCheckpoint(
@@ -724,7 +724,7 @@ class SyncEngine {
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
         };
-        if (RELAYER_API_KEY) headers["x-relayer-api-key"] = RELAYER_API_KEY;
+        if (RELAYER_API_KEY) headers["x-api-key"] = RELAYER_API_KEY;
 
         const response = await fetch(`${RELAYER_URL}/v1/intents`, {
           method: "POST",
@@ -776,7 +776,7 @@ class SyncEngine {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      if (RELAYER_API_KEY) headers["x-relayer-api-key"] = RELAYER_API_KEY;
+      if (RELAYER_API_KEY) headers["x-api-key"] = RELAYER_API_KEY;
       const response = await fetch(`${RELAYER_URL}/v1/intents`, {
         method: "POST",
         headers,

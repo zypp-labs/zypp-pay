@@ -1,4 +1,4 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { View, Image, TouchableOpacity, ScrollView, ActivityIndicator, StyleSheet, Dimensions, TouchableWithoutFeedback } from 'react-native'
 import { Text as NativeText } from 'react-native'
 import React, { useState, useEffect, useMemo } from 'react'
@@ -99,7 +99,7 @@ export default function TransactionDetailPage() {
   ]
 
   return (
-    <View style={{ flex: 1, backgroundColor: isDark ? '#0A0A0A' : '#F8F8F8' }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? '#0A0A0A' : '#F8F8F8' }}>
       {/* Background gradient */}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Image
@@ -112,7 +112,7 @@ export default function TransactionDetailPage() {
       {/* Back button */}
       <Animated.View
         entering={FadeInDown.duration(300).springify()}
-        style={{ paddingHorizontal: 16, paddingTop: insets.top + 12, paddingBottom: 4 }}
+        style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 }}
       >
         <TouchableOpacity
           onPress={() => router.back()}
@@ -234,7 +234,7 @@ export default function TransactionDetailPage() {
         </Animated.View>
 
         <Animated.View entering={FadeInUp.delay(200).duration(300)} style={{ alignItems: 'center', marginTop: 16, paddingHorizontal: 8 }}>
-          <NativeText style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.3)', textAlign: 'center', fontWeight: '500', lineHeight: 18 }}>
+          <NativeText style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)', textAlign: 'center', fontWeight: '600', lineHeight: 18 }}>
             {isSent
               ? 'Have the recipient scan this QR code to accept the payment. Your funds are safely locked.'
               : 'This deposit has been credited to your account.'}
@@ -280,6 +280,6 @@ export default function TransactionDetailPage() {
           </TouchableOpacity>
         </Animated.View>
       )}
-    </View>
+    </SafeAreaView>
   )
 }

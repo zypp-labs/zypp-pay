@@ -31,6 +31,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { getPaymentStatusLabel } from '@/utils/payment-status-label';
 import { Copy, Lock, Maximize2, Minimize2 } from 'lucide-react-native';
 import QRCodeStyled from 'react-native-qrcode-styled';
+import { UserAvatar } from '@/components/ui/user-avatar';
 
 const Send = () => {
 
@@ -295,42 +296,7 @@ const Send = () => {
               </View>
 
               {/* Avatar Component */}
-              <Animated.View
-                entering={ZoomIn.delay(300).duration(600).springify()}
-                style={{
-                  shadowColor: '#CBFFBC',
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 8,
-                  elevation: 5,
-                }}
-              >
-                <View
-                  className="w-12 h-12 rounded-[14px] items-center justify-center bg-[#CBFFBC]"
-                  style={{ overflow: 'hidden' }}
-                >
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: -10,
-                      left: -10,
-                      right: -10,
-                      bottom: -10,
-                      borderRadius: 24,
-                      borderWidth: 10,
-                      borderColor: '#CBFFBC',
-                      shadowColor: '#204A14',
-                      shadowOffset: { width: 0, height: 0 },
-                      shadowOpacity: 1,
-                      shadowRadius: 3,
-                      elevation: 10,
-                    }}
-                  />
-                  <Text style={{ fontFamily: 'avatar' }} className="text-[#204A14] font-avatar text-xl mt-1">
-                    {user?.username ? `${user.username.substring(0, 1)}.z` : '?.?'}
-                  </Text>
-                </View>
-              </Animated.View>
+             <UserAvatar/>
             </View>
 
             {/* Title */}
@@ -543,7 +509,7 @@ const Send = () => {
                           { label: 'To', value: paymentDetails?.recipientId ?? '—', icon: null, color: null },
                           { label: 'Sent at', value: signedAt ? (() => { const d = new Date(signedAt); return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · ${d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`; })() : '—', icon: null, color: null },
                           { label: 'Network', value: 'Solana', icon: 'sol', color: null },
-                          { label: 'Fee', value: '$0.00 · Gasless', icon: null, color: '#4ADE80' },
+                          { label: 'Fee', value: '$0.01 · Gasless', icon: null, color: '#4ADE80' },
                           { label: 'Transaction ID', value: signedTxId ? `${signedTxId.slice(0, 6)}...${signedTxId.slice(-4)}` : '—', icon: null, color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.4)' },
                         ].map((row, i, arr) => {
                           // Add a Clipboard for Tx ID row
@@ -866,7 +832,7 @@ const Send = () => {
                           <Text style={{ fontSize: 14, color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)', fontWeight: '500' }}>Fee</Text>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <Image source={require('@/assets/images/usdc-icon.png')} style={{ width: 17, height: 17 }} />
-                            <Text style={{ fontSize: 14, fontWeight: '600', color: '#4ADE80' }}>$0.00  ·  Gasless</Text>
+                            <Text style={{ fontSize: 14, fontWeight: '600', color: '#4ADE80' }}>$0.01  ·  Gasless</Text>
                           </View>
                         </View>
                       </Animated.View>

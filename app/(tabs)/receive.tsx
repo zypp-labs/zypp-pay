@@ -51,6 +51,10 @@ const Receive = () => {
   const [acceptPin, setAcceptPin] = useState('');
   const [isAccepting, setIsAccepting] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
+  
+  // Generate real ReceivePayload
+  const [qrData, setQrData] = useState<string>('');
+  const [qrReady, setQrReady] = useState(false);
 
   const pendingQrData = useMemo(() => {
     if (!pendingTx) return null;
@@ -76,7 +80,7 @@ const Receive = () => {
       -1,
       true
     );
-  }, []);
+  }, [scanLinePos]);
 
   const animatedLineTopStyle = useAnimatedStyle(() => {
     return {
@@ -98,9 +102,6 @@ const Receive = () => {
     };
   });
 
-  // Generate real ReceivePayload
-  const [qrData, setQrData] = useState<string>('');
-  const [qrReady, setQrReady] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setQrReady(true), 500);
@@ -216,6 +217,7 @@ const Receive = () => {
       // 3. Decompact and Verify
       const tx = await decompactTransaction(payload.tx);
       tx.id = payload.h;
+      console.log(tx)
 
       const isValid = await verifyBeforeAccept(tx);
       if (!isValid) {

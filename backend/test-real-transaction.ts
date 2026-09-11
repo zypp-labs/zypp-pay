@@ -214,7 +214,7 @@ async function simulateTransaction(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-relayer-api-key": RELAYER_API_KEY,
+        "x-api-key": RELAYER_API_KEY,
       },
       body: JSON.stringify({ payload: payloadBase64 }),
     });
@@ -248,7 +248,7 @@ async function simulateTransaction(
 
     while (Date.now() - pollingStart < POLLING_TIMEOUT) {
       const statusRes = await fetch(`${RELAYER_URL}/v1/transactions/${jobId}`, {
-        headers: { "x-relayer-api-key": RELAYER_API_KEY },
+        headers: { "x-api-key": RELAYER_API_KEY },
       });
 
       if (!statusRes.ok) {

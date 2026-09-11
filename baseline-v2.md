@@ -128,7 +128,7 @@ Relayer converts to micro-USDC (`amount * 1_000_000`) at broadcast time.
 
 ### Confirmation polling
 
-`GET /v1/transactions/:jobId` with `x-relayer-api-key`, 1s interval, 120s timeout.
+`GET /v1/transactions/:jobId` with `x-api-key`, 1s interval, 120s timeout.
 
 ---
 

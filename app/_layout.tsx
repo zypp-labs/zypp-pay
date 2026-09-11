@@ -77,6 +77,7 @@ export default function RootLayout() {
                   <Stack.Screen name="(tabs)" />
                   <Stack.Screen name="(auth)" />
                   <Stack.Screen name="index" />
+                  <Stack.Screen name="me" />
                   <Stack.Screen name="transactions" />
                   <Stack.Screen name="transaction/[id]" />
                 </Stack>

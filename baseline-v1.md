@@ -115,7 +115,7 @@ All metrics satisfy the initial performance targets.
 - **Cryptography:** Ed25519 signatures (tweetnacl library)
 - **Message Signing:** Domain-separated hash (`zypp-pay:v1:intent:{intent_id}`)
 - **Intent ID Calculation:** SHA-256 of canonical payload
-- **Relayer Authentication:** x-relayer-api-key header with service role
+- **Relayer Authentication:** x-api-key header, issued per team
 - **Confirmation Polling:** Server-sent events at 4-second intervals
 
 ### Payload Structure

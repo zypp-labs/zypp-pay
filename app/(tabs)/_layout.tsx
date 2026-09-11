@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Tabs, router } from 'expo-router';
-import { View, Image, Text, Platform } from 'react-native';
+import { View, Image, Platform } from 'react-native';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { cn } from '@/components/ui/utils/cn';
 
@@ -8,6 +8,7 @@ import { BlurView } from 'expo-blur';
 import { Svg, Defs, LinearGradient as SvgLinearGradient, Stop, Rect } from 'react-native-svg';
 import { PrivacyOverlay } from '@/components/ui/privacy-overlay';
 import { useUserStore } from '@/store/useUserStore';
+import { Text } from '@/components/ui';
 
 export default function TabLayout() {
     const colorScheme = useColorScheme();
@@ -79,7 +80,7 @@ export default function TabLayout() {
                                         numberOfLines={1}
                                         className={cn(
                                             "text-[11px] font-medium mt-1",
-                                            focused ? (isDark ? "text-white" : "text-black") : (isDark ? "text-white/40" : "text-black/40")
+                                            focused ? (isDark ? "text-white font-semibold" : "text-black font-semibold") : (isDark ? "text-white/40" : "text-black/40")
                                         )}
                                     >Pay</Text>
                                 </View>
@@ -95,13 +96,12 @@ export default function TabLayout() {
                                     <Image
                                         source={isDark ? require('@/assets/icons/receive-dark.png') : require('@/assets/icons/receive-light.png')}
                                         style={{ width: 22, height: 22, opacity: focused ? 1 : 0.4 }}
-                                    // classNam
                                     />
                                     <Text
                                         numberOfLines={1}
                                         className={cn(
                                             "text-[11px] font-medium mt-1 w-full",
-                                            focused ? (isDark ? "text-white" : "text-black") : (isDark ? "text-white/40" : "text-black/40")
+                                            focused ? (isDark ? "text-white font-semibold" : "text-black font-semibold") : (isDark ? "text-white/40" : "text-black/40")
                                         )}
                                     >Receive</Text>
                                 </View>
@@ -122,7 +122,7 @@ export default function TabLayout() {
                                         numberOfLines={1}
                                         className={cn(
                                             "text-[11px] font-medium mt-1 w-full",
-                                            focused ? (isDark ? "text-white" : "text-black") : (isDark ? "text-white/40" : "text-black/40")
+                                            focused ? (isDark ? "text-white font-semibold" : "text-black font-semibold") : (isDark ? "text-white/40" : "text-black/40")
                                         )}
                                     >Wallet</Text>
                                 </View>
